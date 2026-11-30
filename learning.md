@@ -6,7 +6,7 @@
 2. Em **Mapas**, procure por `VE` ou `Ignition`. Observe os eixos e as unidades. Abra uma célula, altere-a e confira **Alterações pendentes**. Em **Ajustes** ficam os parâmetros, a calculadora de combustível requerido e as ações de leitura e gravação.
 3. Em **Configurações → Projeto e arquivos**, salve uma cópia MSQ. Abra o mesmo arquivo para testar a importação. A abertura altera a cópia local e deixa a gravação na ECU pendente.
 4. Em **Logs**, grave alguns segundos, pare e exporte o CSV. Compare timestamps, RPM e MAP. Experimente também o **Tooth / Composite Logger** e consulte [a documentação do logger](docs/trigger-logger/README.md).
-5. Em **Configurações**, alterne os temas **Claro**, **Escuro** e **Sistema**. A opção **Manter a tela ligada** é útil ao acompanhar instrumentos. As preferências ficam no Android e são independentes dos parâmetros da ECU.
+5. Em **Configurações**, alterne os temas **Claro**, **Escuro** e **Sistema**. Em **Esquema de cores**, experimente **Original**, **Azul**, **Violeta**, **Âmbar** e **Cyberpunk 2077**. As amostras **Cor principal** e **Cor de destaque** mostram a combinação ativa. Confira a cor de destaque no velocímetro, no botão **Tela cheia**, nos mapas, nas curvas e no osciloscópio. Nas tabelas, a escala **Menor–Maior** indica como o preenchimento varia com os valores. Em **Cor dos ponteiros**, escolha uma cor, confira no painel e use **Usar tema** para voltar à cor automática. A opção **Manter a tela ligada** é útil ao acompanhar instrumentos. As preferências ficam no Android e são independentes dos parâmetros da ECU.
 
 ## Conceitos para ler os mapas
 

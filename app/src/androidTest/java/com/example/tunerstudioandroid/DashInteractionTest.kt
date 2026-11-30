@@ -1,5 +1,6 @@
 package com.example.tunerstudioandroid
 
+import androidx.core.view.ViewCompat
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.espresso.Espresso.*
@@ -9,6 +10,7 @@ import androidx.test.espresso.matcher.ViewMatchers.*
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.lifecycle.ViewModelProvider
+import com.example.tunerstudioandroid.dashboard.DashGeometry
 import org.hamcrest.Matchers.equalTo
 import org.junit.Assert.*
 import org.junit.Rule
@@ -24,11 +26,21 @@ class DashInteractionTest {
         onView(withContentDescription("Painel .dash Speeduino_LED.dash")).check(matches(isDisplayed()))
         onView(withText("Tela cheia")).perform(scrollTo(),click())
         dismissSystemFullscreenEducation()
+        onView(withContentDescription("Painel .dash Speeduino_LED.dash")).inRoot(isDialog()).check { view, error ->
+            if (error != null) throw error
+            val panel = requireNotNull(view)
+            assertEquals(panel.rootView.width, panel.width)
+            assertEquals(panel.rootView.height, panel.height)
+            assertTrue(ViewCompat.getStateDescription(panel).toString().contains("VSS:"))
+        }
         val loggerTap=GeneralClickAction(Tap.SINGLE, { view ->
             val location=IntArray(2);view.getLocationOnScreen(location)
-            val scale=minOf(view.width/1200f,view.height/620f)
+            val viewport = DashGeometry.viewport(view.width.toDouble(), view.height.toDouble())
             // Center of the original LED logging image, in its 1200 x 620 reference layout.
-            floatArrayOf(location[0]+(view.width-1200*scale)/2+1128*scale,location[1]+(view.height-620*scale)/2+66*scale)
+            floatArrayOf(
+                (location[0] + viewport.x + 1128 * viewport.width / 1200).toFloat(),
+                (location[1] + viewport.y + 66 * viewport.height / 620).toFloat()
+            )
         },Press.FINGER)
         onView(withContentDescription("Painel .dash Speeduino_LED.dash")).inRoot(isDialog()).perform(loggerTap)
         Thread.sleep(450)
@@ -40,7 +52,7 @@ class DashInteractionTest {
         activity.scenario.recreate()
         onView(withContentDescription("Painel .dash Speeduino_LED.dash")).check(matches(isDisplayed()))
         // Restore the default for other UI flows.
-        onView(withContentDescription("Selecionar painel")).perform(click())
+        onView(withContentDescription("Selecionar painel")).perform(scrollTo(), click())
         onData(equalTo("Sweep")).perform(click())
     }
     private fun dismissSystemFullscreenEducation() {

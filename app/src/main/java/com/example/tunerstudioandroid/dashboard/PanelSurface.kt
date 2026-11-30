@@ -6,6 +6,7 @@ import android.view.View
 interface PanelSurface {
     val view:View
     val diagnostics:Set<String>
+    val statusIndicator: PanelStatusIndicator?
     fun refresh()
     fun resetHistory()
     fun extrema():List<String>

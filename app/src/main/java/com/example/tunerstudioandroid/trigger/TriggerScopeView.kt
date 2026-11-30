@@ -2,19 +2,19 @@ package com.example.tunerstudioandroid.trigger
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import com.example.tunerstudioandroid.AppPalette
 import org.clonetuner.model.TriggerCapture
 import java.util.Locale
 import kotlin.math.*
 
 /** Digital levels reported by the ECU, not analog sensor voltages. */
-class TriggerScopeView(context: Context) : View(context) {
+class TriggerScopeView(context: Context, private val palette: AppPalette) : View(context) {
     var onInspect: (String) -> Unit = {}
     var capture: TriggerCapture? = null
         set(value) {
@@ -32,15 +32,12 @@ class TriggerScopeView(context: Context) : View(context) {
     private var downY=0f
     private var previousX=0f
     private var dragging=false
-    private val teal=Color.rgb(36,217,183)
-    private val amber=Color.rgb(255,190,65)
-    private val blue=Color.rgb(97,173,255)
     private val scaler=ScaleGestureDetector(context,object:ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector:ScaleGestureDetector):Boolean {
             changeZoom(detector.scaleFactor.toDouble(),((detector.focusX-plot.left)/plot.width()).toDouble().coerceIn(0.0,1.0));return true
         }
     })
-    init { contentDescription="Osciloscópio de rotação e fase"; isFocusable=true; setBackgroundColor(Color.rgb(8,15,22)) }
+    init { contentDescription="Osciloscópio de rotação e fase"; isFocusable=true; setBackgroundColor(palette.surface) }
     fun fit() { zoom=1.0; offset=0.0; selected=-1; invalidate() }
     fun zoomIn() { changeZoom(2.0,0.5) }
     fun zoomOut() { changeZoom(0.5,0.5) }
@@ -51,7 +48,7 @@ class TriggerScopeView(context: Context) : View(context) {
         invalidate()
     }
     private fun number(value:Double)=String.format(Locale.getDefault(),"%.2f",value)
-    private fun label(canvas:Canvas,text:String,x:Float,y:Float,color:Int=Color.LTGRAY,size:Float=11f,align:Paint.Align=Paint.Align.LEFT) {
+    private fun label(canvas:Canvas,text:String,x:Float,y:Float,color:Int=palette.muted,size:Float=11f,align:Paint.Align=Paint.Align.LEFT) {
         paint.textAlign=align
         paint.color=color; paint.textSize=size*density;paint.style=Paint.Style.FILL
         canvas.drawText(text,x,y,paint)
@@ -63,31 +60,31 @@ class TriggerScopeView(context: Context) : View(context) {
         super.onDraw(canvas)
         plot.set(66*density,16*density,width-12*density,height-34*density)
         if(plot.width()<=0 || plot.height()<=0) return
-        paint.strokeWidth=density;paint.style=Paint.Style.STROKE;paint.color=Color.rgb(38,55,68)
+        paint.strokeWidth=density;paint.style=Paint.Style.STROKE;paint.color=palette.border
         for(i in 0..8) { val x=plot.left+plot.width()*i/8;canvas.drawLine(x,plot.top,x,plot.bottom,paint) }
         for(i in 0..6) { val y=plot.top+plot.height()*i/6;canvas.drawLine(plot.left,y,plot.right,y,paint) }
         val c=capture
         if(c==null || c.samples().isEmpty()) {
-            label(canvas,"Aguardando pulsos da ECU",plot.left+8*density,plot.centerY(),teal)
+            label(canvas,"Aguardando pulsos da ECU",plot.left+8*density,plot.centerY(),palette.accent)
             return
         }
         val maximum=axisMaximum(c)
         if(c.mode()==TriggerCapture.Mode.TOOTH) {
             val peak=c.samples().maxOf { it.intervalUs() }.coerceAtLeast(1).toDouble()*1.1
-            label(canvas,"µs",4*density,plot.top+10*density,teal)
-            for(i in 0..4) label(canvas,(peak*i/4).roundToLong().toString(),4*density,plot.bottom-plot.height()*i/4,teal,9f)
+            label(canvas,"µs",4*density,plot.top+10*density,palette.accent)
+            for(i in 0..4) label(canvas,(peak*i/4).roundToLong().toString(),4*density,plot.bottom-plot.height()*i/4,palette.accent,9f)
             canvas.save();canvas.clipRect(plot)
             val median=c.medianIntervalUs()
             c.samples().forEachIndexed { i,s ->
                 val left=screenX(i.toDouble(),maximum);val right=screenX(i+1.0,maximum)
-                paint.color=if(s.intervalUs()>=median*1.8) amber else teal
+                paint.color=if(s.intervalUs()>=median*1.8) palette.warning else palette.accent
                 paint.style=Paint.Style.FILL
                 canvas.drawRect(left+1,plot.bottom-(plot.height()*s.intervalUs()/peak).toFloat(),right-1,plot.bottom,paint)
             }
             canvas.restore()
         } else {
             val names=listOf("Rotação","Fase","Sinc.")
-            val colors=listOf(teal,amber,blue)
+            val colors=listOf(palette.accent,palette.secondary,palette.text)
             for(lane in 0..2) {
                 val top=plot.top+plot.height()*lane/3
                 val high=top+plot.height()/3*0.22f
@@ -111,14 +108,14 @@ class TriggerScopeView(context: Context) : View(context) {
         for(i in 0..4) {
             val value=(offset+i/4.0/zoom)*maximum
             val text=if(c.mode()==TriggerCapture.Mode.TOOTH) value.roundToInt().toString() else number(value/1000)
-            label(canvas,text,plot.left+plot.width()*i/4,plot.bottom+16*density,Color.LTGRAY,9f,
+            label(canvas,text,plot.left+plot.width()*i/4,plot.bottom+16*density,palette.muted,9f,
                 if(i==0) Paint.Align.LEFT else if(i==4) Paint.Align.RIGHT else Paint.Align.CENTER)
         }
-        label(canvas,if(c.mode()==TriggerCapture.Mode.TOOTH) "Dentes (ordem)" else "Tempo (ms)",plot.left, height-3*density,Color.GRAY,9f)
-        if(c.simulated()) label(canvas,"DEMONSTRAÇÃO",plot.left+plot.width()*0.45f,plot.top+12*density,amber,10f)
+        label(canvas,if(c.mode()==TriggerCapture.Mode.TOOTH) "Dentes (ordem)" else "Tempo (ms)",plot.left, height-3*density,palette.muted,9f)
+        if(c.simulated()) label(canvas,"DEMONSTRAÇÃO",plot.left+plot.width()*0.45f,plot.top+12*density,palette.secondary,10f)
         if(selected in c.samples().indices) {
             val x=screenX(axisValue(c,selected),maximum)
-            paint.color=Color.WHITE;paint.strokeWidth=density
+            paint.color=palette.text;paint.strokeWidth=density
             if(x in plot.left..plot.right) canvas.drawLine(x,plot.top,x,plot.bottom,paint)
         }
     }

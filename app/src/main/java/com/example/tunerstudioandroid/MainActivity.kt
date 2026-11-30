@@ -31,12 +31,14 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.doAfterTextChanged
 import com.example.tunerstudioandroid.dashboard.*
 import com.example.tunerstudioandroid.dashboard.vehicle.*
 import com.example.tunerstudioandroid.trigger.TriggerScopeView
 import com.example.tunerstudioandroid.vss.GpsVssBridge
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModelProvider
+import com.google.android.material.color.MaterialColors
 import com.hoho.android.usbserial.driver.CdcAcmSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
@@ -100,16 +102,23 @@ class MainActivity : AppCompatActivity() {
     private var lastLog = 0L
     private var layout = "Verde"
     private val extrema = mutableMapOf<String, Pair<Double,Double>>()
-    private val bg by lazy { getColor(R.color.speedroid_background) }
-    private val panel by lazy { getColor(R.color.speedroid_panel) }
-    private val raised by lazy { getColor(R.color.speedroid_raised) }
-    private val primaryTextColor by lazy { getColor(R.color.speedroid_text) }
-    private val muted by lazy { getColor(R.color.speedroid_muted) }
-    private val teal by lazy { getColor(R.color.speedroid_accent) }
-    private val amber by lazy { getColor(R.color.speedroid_warning) }
-    private val borderColor by lazy { getColor(R.color.speedroid_border) }
-    private val errorColor by lazy { getColor(R.color.speedroid_error) }
+    private val bg by lazy { themeColor(android.R.attr.colorBackground) }
+    private val panel by lazy { themeColor(com.google.android.material.R.attr.colorSurface) }
+    private val raised by lazy { themeColor(R.attr.speedroidColorRaised) }
+    private val primaryTextColor by lazy { themeColor(com.google.android.material.R.attr.colorOnSurface) }
+    private val muted by lazy { themeColor(R.attr.speedroidColorMuted) }
+    private val accent by lazy { themeColor(com.google.android.material.R.attr.colorPrimary) }
+    private val secondaryAccent by lazy { themeColor(com.google.android.material.R.attr.colorSecondary) }
+    private val warning by lazy { themeColor(R.attr.speedroidColorWarning) }
+    private val borderColor by lazy { themeColor(R.attr.speedroidColorBorder) }
+    private val errorColor by lazy { themeColor(com.google.android.material.R.attr.colorError) }
+    private fun themeColor(attr: Int) = MaterialColors.getColor(this, attr, MainActivity::class.java.name)
+
     private val appPreferences get() = getSharedPreferences("app_settings", MODE_PRIVATE)
+
+    private val needleColor: Int?
+        get() = appPreferences.getInt("needle_color", Color.TRANSPARENT)
+            .takeUnless { it == Color.TRANSPARENT }
 
     private enum class Appearance(val label: String, val nightMode: Int) {
         SYSTEM("Sistema", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM),
@@ -120,6 +129,23 @@ class MainActivity : AppCompatActivity() {
     private val appearance: Appearance
         get() = Appearance.entries.find { it.name == appPreferences.getString("appearance", null) }
             ?: Appearance.DARK
+
+    private enum class ColorScheme(val label: String, val style: Int) {
+        ORIGINAL("Original", R.style.Theme_TunerStudioAndroid),
+        BLUE("Azul", R.style.Theme_TunerStudioAndroid_Blue),
+        VIOLET("Violeta", R.style.Theme_TunerStudioAndroid_Violet),
+        AMBER("Âmbar", R.style.Theme_TunerStudioAndroid_Amber),
+        CYBERPUNK("Cyberpunk 2077", R.style.Theme_TunerStudioAndroid_Cyberpunk)
+    }
+
+    private val colorScheme: ColorScheme
+        get() = ColorScheme.entries.find { it.name == appPreferences.getString("color_scheme", null) }
+            ?: ColorScheme.ORIGINAL
+
+    private val appPalette by lazy {
+        AppPalette(bg, panel, raised, primaryTextColor, muted, accent, secondaryAccent, borderColor, warning, errorColor)
+    }
+    private val dashboardPalette get() = appPalette.takeUnless { colorScheme == ColorScheme.ORIGINAL }
 
     private val permissionAction get() = "$packageName.USB_PERMISSION"
     private val usb get() = getSystemService(UsbManager::class.java)
@@ -144,6 +170,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         delegate.localNightMode = appearance.nightMode
+        setTheme(colorScheme.style)
         super.onCreate(savedInstanceState)
         model = ViewModelProvider(this)[StudioModel::class.java]
         phone = PhoneSensors(this).apply { onGpsFix = { session.gpsFix = it } }
@@ -254,10 +281,18 @@ class MainActivity : AppCompatActivity() {
         background = shape(panel, true); setPadding(dp(12),dp(10),dp(12),dp(10))
         parent.addView(this, LinearLayout.LayoutParams(-1,-2).apply { setMargins(0,dp(6),0,dp(6)) })
     }
-    private fun button(label: String, parent: LinearLayout = content, action: () -> Unit): Button {
+    private fun button(
+        label: String,
+        parent: LinearLayout = content,
+        emphasized: Boolean = false,
+        action: () -> Unit
+    ): Button {
         return Button(this).apply {
-            text = label; isAllCaps = false; textSize = 14f; setTextColor(teal)
-            background = interactive(raised, true)
+            text = label
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(if (emphasized) bg else accent)
+            background = if (emphasized) interactive(secondaryAccent) else interactive(raised, true)
             minHeight = dp(48)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             setOnClickListener { if (!session.busy) action() else toast("Aguarde a operação atual") }
@@ -299,10 +334,10 @@ class MainActivity : AppCompatActivity() {
         readouts.clear(); gauge = null; dashView = null; vssStatusText = null; speedText = null; sensorText = null
 
         val heading = row().apply { setPadding(dp(16), dp(4), dp(16), 0) }
-        heading.addView(text(getString(R.string.app_name), 19f).apply {
+        heading.addView(text(getString(R.string.app_name), 19f, secondaryAccent).apply {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        status = text("", 12f, teal).apply {
+        status = text("", 12f, accent).apply {
             background = shape(raised)
             setPadding(dp(10), dp(5), dp(10), dp(5))
             typeface = Typeface.DEFAULT_BOLD
@@ -332,7 +367,7 @@ class MainActivity : AppCompatActivity() {
                 isAllCaps = false
                 textSize = 12f
                 setTextColor(if (selected) bg else muted)
-                background = interactive(if (selected) teal else panel)
+                background = interactive(if (selected) accent else panel)
                 isSelected = selected
                 minWidth = 0
                 minimumWidth = 0
@@ -366,18 +401,24 @@ class MainActivity : AppCompatActivity() {
         }
         updateReadings()
     }
-    private fun newDashView(entry: DashboardStore.Entry): PanelSurface {
+    private fun newDashView(entry: DashboardStore.Entry, fullscreen: Boolean = false): PanelSurface {
         val history=session.dashHistories.getOrPut(entry.id) { DashHistory() }
+        val fullscreenPalette = appPalette.takeIf { fullscreen }
         entry.vehicle?.let { model ->
             val telemetry=VehicleTelemetry(session::channel) { name ->
                 if((name=="vss" || name=="vehicleSpeed") && session.gpsVssEnabled) "km/h" else session.ini.channel(name)?.units ?: ""
             }
-            return VehiclePanelView(this,model,telemetry,history)
+            return VehiclePanelView(this,model,telemetry,history,dashboardPalette,needleColor,fullscreenPalette)
         }
         val signals = DashTelemetry(session::channel,
             { name -> if(session.ini.constant(name)!=null) session.ecu.get(name) else null },
             { session.gpsFix }, { SystemClock.elapsedRealtime() }, { session.fresh }, { session.recording }, { session.connectionProgress })
-        return DashView(this,entry.definition,signals,{ value,fallback -> session.ecu.num(value,fallback) },::dashboardAction,::toast,history)
+        // The Sweep arc has an empty upper-left corner inside its rectangular bounds.
+        val statusSlot = if (entry.id == "Speeduino_Sweep.dash") DashGeometry.Box(128.0, 5.0, 134.0, 37.0) else null
+        return DashView(
+            this, entry.definition, signals, { value, fallback -> session.ecu.num(value, fallback) },
+            ::dashboardAction, ::toast, history, dashboardPalette, needleColor, fullscreenPalette, statusSlot
+        )
     }
     private fun dashboard() {
         val store=session.dashboards
@@ -407,11 +448,11 @@ class MainActivity : AppCompatActivity() {
         val (instruments, actions) = panes()
         dashView=newDashView(entry)
         instruments.addView(dashView?.view,LinearLayout.LayoutParams(-1,-2))
-        button("Tela cheia", instruments) { showFullDashboard() }
+        button("Tela cheia", instruments, emphasized = true) { showFullDashboard() }
         val phoneCard=card(actions)
         section("Velocidade e sensores", phoneCard)
         val speedLine=if (wide) column() else row()
-        speedText=text("— km/h",26f,teal)
+        speedText=text("— km/h",26f,secondaryAccent)
         speedLine.addView(speedText, if (wide) LinearLayout.LayoutParams(-1,-2) else LinearLayout.LayoutParams(0,-2,1f))
         sensorText=text(phone.gpsStatus,12f,muted)
         speedLine.addView(sensorText, if (wide) LinearLayout.LayoutParams(-1,-2) else LinearLayout.LayoutParams(0,-2,1f));phoneCard.addView(speedLine)
@@ -443,7 +484,6 @@ class MainActivity : AppCompatActivity() {
         fun toggle() {
             toggleRecording()
             if(fullScreenDialog?.isShowing==true)fullDashView?.refresh() else dashView?.refresh()
-            fullScreenStatus?.text="${status.text} · ${vssStatus()}"
             toast(if(session.recording) "Gravação iniciada" else "Gravação parada")
         }
         when(command) {
@@ -455,25 +495,62 @@ class MainActivity : AppCompatActivity() {
     private fun showFullDashboard() {
         if(fullScreenDialog?.isShowing==true)return
         val entry=session.dashboards.entries.firstOrNull { it.id==session.dashboards.selectedId } ?: return
-        val dialog=android.app.Dialog(this,R.style.Theme_TunerStudioAndroid)
-        val frame=column().apply { setBackgroundColor(Color.BLACK) }
-        val controls=row()
-        fullScreenStatus=text("${status.text} · ${entry.label}",11f,muted).apply { maxLines=1 }
-        controls.addView(fullScreenStatus,LinearLayout.LayoutParams(0,dp(32),1f))
-        val view=newDashView(entry);fullDashView=view
+        val dialog=android.app.Dialog(this, colorScheme.style)
+        val frame = FrameLayout(this)
+        val view = newDashView(entry, fullscreen = true)
+        fullDashView = view
+
+        val vss = vssStatus()
+        val indicator = view.statusIndicator
+        val connectionStatus = if (indicator != null) {
+            indicator.update(status.text.toString(), vss, status.currentTextColor)
+            frame.addView(view.view, FrameLayout.LayoutParams(-1, -1))
+            null
+        } else {
+            val footer = text("${status.text} · $vss", 11f, muted).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setBackgroundColor(panel)
+            }
+            frame.addView(column().apply {
+                addView(view.view, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(footer, LinearLayout.LayoutParams(-1, -2))
+            }, FrameLayout.LayoutParams(-1, -1))
+            footer
+        }
+        fullScreenStatus = connectionStatus
+
         val close=Button(this).apply {
-            text="×";contentDescription="Sair da tela cheia";textSize=24f;setTextColor(Color.WHITE);background=shape(0x880B1118.toInt())
+            text="×";contentDescription="Sair da tela cheia";textSize=24f;setTextColor(bg);background=interactive(secondaryAccent)
             setOnClickListener { dialog.dismiss() }
         }
-        controls.addView(close,LinearLayout.LayoutParams(dp(48),dp(48)))
-        frame.addView(controls)
-        frame.addView(view.view,LinearLayout.LayoutParams(-1,0,1f))
+        val controls = row().apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            addView(close, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
+        frame.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets ->
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.mandatorySystemGestures()
+            )
+            connectionStatus?.setPadding(
+                cutout.left + dp(8), dp(4), cutout.right + dp(60), cutout.bottom + dp(4)
+            )
+            controls.setPadding(safe.left + dp(8), 0, safe.right + dp(8), safe.bottom + dp(8))
+            insets
+        }
         dialog.setContentView(frame)
         dialog.setOnDismissListener { fullDashView=null;fullScreenDialog=null;fullScreenStatus=null }
         dialog.show();fullScreenDialog=dialog
         dialog.window?.let { window ->
             window.setLayout(-1,-1);window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             WindowCompat.setDecorFitsSystemWindows(window,false)
+            if (Build.VERSION.SDK_INT >= 28) {
+                val mode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = mode }
+            }
             WindowCompat.getInsetsController(window,frame).apply {
                 systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 hide(WindowInsetsCompat.Type.systemBars())
@@ -514,25 +591,40 @@ class MainActivity : AppCompatActivity() {
     private fun nativeDashboard() {
         val top = row()
         top.addView(text("Instrumentos",25f),LinearLayout.LayoutParams(0,-2,1f))
-        val styles = Spinner(this)
-        styles.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("Verde","Azul","Âmbar"))
-        styles.setSelection(listOf("Verde","Azul","Âmbar").indexOf(layout).coerceAtLeast(0))
-        styles.onItemSelectedListener=object: AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent:AdapterView<*>?,v:View?,position:Int,id:Long) {
-                layout = listOf("Verde","Azul","Âmbar")[position]
-                getPreferences(MODE_PRIVATE).edit().putString("layout",layout).apply()
-                gauge?.accent = when(layout) { "Azul" -> Color.rgb(112,178,255); "Âmbar" -> Color.rgb(255,186,91); else -> teal }
+        val instrument = GaugeView(this, primaryTextColor, muted, borderColor, errorColor)
+        gauge = instrument
+        val selectedColor = needleColor ?: dashboardPalette?.secondary
+        if (selectedColor != null) {
+            instrument.accent = selectedColor
+        } else {
+            val options = listOf("Verde", "Azul", "Âmbar")
+            val styles = Spinner(this).apply {
+                contentDescription = "Cor do painel nativo"
+                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, options)
+                setSelection(options.indexOf(layout).coerceAtLeast(0))
+                onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        layout = options[position]
+                        getPreferences(MODE_PRIVATE).edit().putString("layout", layout).apply()
+                        instrument.accent = when (layout) {
+                            "Azul" -> Color.rgb(112,178,255)
+                            "Âmbar" -> Color.rgb(255,186,91)
+                            else -> accent
+                        }
+                    }
+
+                    override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+                }
             }
-            override fun onNothingSelected(p:AdapterView<*>?) { }
+            top.addView(styles)
         }
-        top.addView(styles); content.addView(top)
+        content.addView(top)
         val instrumentCard = card()
-        gauge = GaugeView(this)
-        instrumentCard.addView(gauge,LinearLayout.LayoutParams(-1,dp(if (wide) 176 else 245)))
+        instrumentCard.addView(instrument,LinearLayout.LayoutParams(-1,dp(if (wide) 176 else 245)))
         val speedRow=row()
         val speedBox=column()
         speedBox.addView(text("VELOCIDADE DO CELULAR",11f,muted))
-        speedText=text("— km/h",36f,teal); speedBox.addView(speedText)
+        speedText=text("— km/h",36f,secondaryAccent); speedBox.addView(speedText)
         speedRow.addView(speedBox,LinearLayout.LayoutParams(0,-2,1f))
         sensorText=text("Aguardando GPS",12f,muted); sensorText!!.gravity=Gravity.END
         speedRow.addView(sensorText,LinearLayout.LayoutParams(0,-2,1f)); instrumentCard.addView(speedRow)
@@ -554,7 +646,7 @@ class MainActivity : AppCompatActivity() {
         }
         button("Autorizar GPS e sensores") { locationPermission() }
         note("GPS é a referência de velocidade. A estimativa inercial usa até 2 s entre leituras GPS válidas; fixe o celular no veículo. Sem sinal, a velocidade fica indisponível após 6 s.")
-        button("Todos os canais ao vivo") { showChannels() }
+        button("Todos os canais ao vivo", emphasized = true) { showChannels() }
     }
     private fun fmt(value: Double) = String.format(Locale.getDefault(),"%.1f",value)
     private fun updateReadings() {
@@ -568,16 +660,23 @@ class MainActivity : AppCompatActivity() {
         }
         if (status.text.toString() != state) status.text = state
         val statusColor = when (state) {
-            "AGUARDE", "SEM TELEMETRIA" -> amber
-            "CONECTADO", "DEMONSTRAÇÃO" -> teal
+            "AGUARDE", "SEM TELEMETRIA" -> warning
+            "CONECTADO", "DEMONSTRAÇÃO" -> secondaryAccent
             else -> muted
         }
         if (status.currentTextColor != statusColor) status.setTextColor(statusColor)
         val connection = (if (session.ecu.isDirty) "Alterações pendentes · " else "") + connectionDetail()
         if (detail.text.toString() != connection) detail.text = connection
-        if(fullScreenDialog?.isShowing==true)fullDashView?.refresh() else dashView?.refresh()
-        fullScreenStatus?.text="${status.text} · ${vssStatus()}"
-        vssStatusText?.text=vssStatus()
+        val vss = vssStatus()
+        if (fullScreenDialog?.isShowing == true) {
+            fullDashView?.statusIndicator?.update(state, vss, statusColor)
+            fullScreenStatus?.let { footer ->
+                val description = "$state · $vss"
+                if (footer.text.toString() != description) footer.text = description
+            }
+            fullDashView?.refresh()
+        } else dashView?.refresh()
+        vssStatusText?.text=vss
         gauge?.value=session.channel("rpm")
         val now=SystemClock.elapsedRealtime()
         val speed=phone.speed.reading(now)
@@ -799,8 +898,14 @@ class MainActivity : AppCompatActivity() {
         populate(mapQuery)
     }
 
-    private fun fittedMap(id: String, title: String, help: String, build: (MapViewport) -> Unit) {
-        val dialog = android.app.Dialog(this, R.style.Theme_TunerStudioAndroid)
+    private fun fittedMap(
+        id: String,
+        title: String,
+        help: String,
+        legend: View? = null,
+        build: (MapViewport) -> Unit
+    ) {
+        val dialog = android.app.Dialog(this, colorScheme.style)
         val frame = column().apply { setBackgroundColor(bg) }
         val heading = row().apply { gravity = Gravity.CENTER_VERTICAL }
         heading.addView(text(title, 19f).apply {
@@ -810,13 +915,14 @@ class MainActivity : AppCompatActivity() {
         heading.addView(Button(this).apply {
             text = "Fechar"
             isAllCaps = false
-            setTextColor(teal)
-            background = interactive(raised)
+            setTextColor(bg)
+            background = interactive(secondaryAccent)
             minHeight = dp(48)
             setOnClickListener { dialog.dismiss() }
         })
         frame.addView(heading)
         frame.addView(text(help, 13f, muted))
+        legend?.let { frame.addView(it) }
         val viewport = MapViewport(this)
         frame.keepScreenOn = root.keepScreenOn
         frame.addView(viewport, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -865,6 +971,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun mapValueColor(ratio: Double): Int = ColorUtils.blendARGB(
+        panel, if (ratio < .5) secondaryAccent else accent, (abs(ratio - .5) * 1.7).toFloat()
+    )
+
+    private fun mapScale() = row().apply {
+        addView(text("Menor", 13f, secondaryAccent))
+        addView(View(this@MainActivity).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(mapValueColor(0.0), mapValueColor(.5), mapValueColor(1.0))
+            ).apply { cornerRadius = dp(4).toFloat() }
+        }, LinearLayout.LayoutParams(0, dp(10), 1f).apply {
+            marginStart = dp(6)
+            marginEnd = dp(6)
+        })
+        addView(text("Maior", 13f, accent))
+    }
+
     private fun tableEditor(table: IniModel.Table) {
         val c = session.ini.constant(table.zBins) ?: return
         val xAxis = session.ini.constant(table.xBins)
@@ -872,7 +996,7 @@ class MainActivity : AppCompatActivity() {
         val units = session.ecu.units(c)
         val help = "${table.yLabel} ↑  ·  ${table.xLabel} →" +
             (if (units.isBlank()) "" else "  ·  $units") + "\nDeslize pela grade. Toque em um valor para editar."
-        fittedMap("table:${table.id}", table.title.ifBlank { table.id }, help) { viewport ->
+        fittedMap("table:${table.id}", table.title.ifBlank { table.id }, help, mapScale()) { viewport ->
             fun populate() {
                 val position = viewport.position()
                 val xs = session.ecu.array(table.xBins)
@@ -882,31 +1006,37 @@ class MainActivity : AppCompatActivity() {
                 val rows = (0 until c.rows()).sortedByDescending { ys.getOrElse(it) { it.toDouble() } }
                 val values = rows.flatMap { y -> cols.map { x -> session.ecu.get(c, y * c.cols() + x) } }.filter { it.isFinite() }
                 val lo = values.minOrNull() ?: 0.0
-                val span = ((values.maxOrNull() ?: lo) - lo).coerceAtLeast(1e-9)
+                val span = (values.maxOrNull() ?: lo) - lo
 
-                fun header(axis: IniModel.Constant?, name: String, index: Int, value: Double): TextView {
+                fun header(axis: IniModel.Constant?, name: String, index: Int, value: Double, color: Int): TextView {
                     val label = axisLabel(axis, value)
-                    return mapCell(label, teal, "$name [$index], $label", raised, axis?.let {
+                    return mapCell(label, color, "$name [$index], $label", ColorUtils.blendARGB(panel, color, .12f), axis?.let {
                         { edit(it, index, "$name · $label") { populate() } }
                     })
                 }
 
                 viewport.table(
                     mapCell("Y / X", muted, "Eixos ${table.yLabel} e ${table.xLabel}", raised),
-                    cols.map { x -> header(xAxis, table.xBins, x, xs.getOrElse(x) { x.toDouble() }) },
-                    rows.map { y -> header(yAxis, table.yBins, y, ys.getOrElse(y) { y.toDouble() }) },
+                    cols.map { x -> header(xAxis, table.xBins, x, xs.getOrElse(x) { x.toDouble() }, secondaryAccent) },
+                    rows.map { y -> header(yAxis, table.yBins, y, ys.getOrElse(y) { y.toDouble() }, accent) },
                     rows.map { y ->
                         cols.map { x ->
                             val index = y * c.cols() + x
                             val value = session.ecu.get(c, index)
-                            val ratio = if (value.isFinite() && span > 1e-9) ((value - lo) / span).coerceIn(0.0, 1.0) else 0.0
-                            val hue = (207 - 175 * ratio).toFloat()
+                            val ratio = if (value.isFinite() && span.isFinite() && span > 0) {
+                                ((value - lo) / span).coerceIn(0.0, 1.0)
+                            } else .5
+                            val fill = mapValueColor(ratio)
+                            val ink = if (ColorUtils.calculateContrast(primaryTextColor, fill) >= 4.5) {
+                                primaryTextColor
+                            } else if (ColorUtils.calculateContrast(Color.BLACK, fill) >
+                                ColorUtils.calculateContrast(Color.WHITE, fill)
+                            ) Color.BLACK else Color.WHITE
                             val xValue = xs.getOrElse(x) { x.toDouble() }
                             val yValue = ys.getOrElse(y) { y.toDouble() }
                             val label = session.ecu.format(c, value)
                             val coordinates = "${table.xLabel} ${axisLabel(xAxis, xValue)} · ${table.yLabel} ${axisLabel(yAxis, yValue)}"
-                            mapCell(label, Color.WHITE, "${c.name}, ${table.xLabel} $xValue, ${table.yLabel} $yValue, valor $label",
-                                Color.HSVToColor(floatArrayOf(hue, 0.62f, 0.38f))) {
+                            mapCell(label, ink, "${c.name}, ${table.xLabel} $xValue, ${table.yLabel} $yValue, valor $label", fill) {
                                 edit(c, index, coordinates) { populate() }
                             }
                         }
@@ -930,12 +1060,17 @@ class MainActivity : AppCompatActivity() {
                         .filter { it.isNotBlank() }.joinToString(" · ")
                 }
                 val indices = (0 until min(x.length(), y.length())).sortedByDescending { session.ecu.get(x, it) }
+                val axisColors = listOf(secondaryAccent, accent)
                 viewport.curve(
-                    labels.map { mapCell(it, teal, it, raised) },
+                    labels.mapIndexed { index, label ->
+                        val color = axisColors[index]
+                        mapCell(label, color, label, ColorUtils.blendARGB(panel, color, .12f))
+                    },
                     indices.map { index ->
                         axes.mapIndexed { axisIndex, c ->
                             val label = session.ecu.format(c, session.ecu.get(c, index))
-                            mapCell(label, primaryTextColor, "${c.name} [$index], valor $label") {
+                            val fill = ColorUtils.blendARGB(panel, axisColors[axisIndex], .08f)
+                            mapCell(label, primaryTextColor, "${c.name} [$index], valor $label", fill) {
                                 edit(c, index, labels[axisIndex]) { populate() }
                             }
                         }
@@ -968,7 +1103,7 @@ class MainActivity : AppCompatActivity() {
         val injectorFlow=field("Vazão do injetor","250")
         val injectorFlowUnit=unitSelector("Unidade da vazão do injetor",listOf("cc/min","lb/h"))
         val afr=field("AFR estequiométrico","14.7")
-        val output=text("",20f,teal); box.addView(output)
+        val output=text("",20f,secondaryAccent); box.addView(output)
         button("Calcular",box) {
             runCatching {
                 val fields=listOf(displacement,cylinders,injectorFlow,afr)
@@ -993,9 +1128,9 @@ class MainActivity : AppCompatActivity() {
         section("Telemetria", recorder)
         section("Diagnóstico", diagnostics)
         button("Tooth / Composite Logger", diagnostics) { showTriggerLogger() }
-        val count=text("${session.log.size} amostras",22f,teal); readouts["logCount"]=count; recorder.addView(count)
+        val count=text("${session.log.size} amostras",22f,accent); readouts["logCount"]=count; recorder.addView(count)
         recorder.addView(text("Aquisição a 5 Hz enquanto o aplicativo está visível. CSV com RPM, MAP, TPS, temperatura em °C, AFR, alvo AFR, Gego, GPS e aceleração. Campos indisponíveis ficam vazios.", 14f, muted))
-        button(if(session.recording) "Parar gravação" else "Iniciar gravação", recorder) {
+        button(if(session.recording) "Parar gravação" else "Iniciar gravação", recorder, emphasized = true) {
             toggleRecording(); render()
         }
         button("Exportar CSV", recorder) { session.recording=false; createDocument(EXPORT_CSV,"text/csv","speeduino-log.csv") }
@@ -1008,11 +1143,11 @@ class MainActivity : AppCompatActivity() {
     }
     private fun showTriggerLogger() {
         if(triggerDialog?.isShowing==true) return
-        val dialog=android.app.Dialog(this,R.style.Theme_TunerStudioAndroid)
+        val dialog=android.app.Dialog(this, colorScheme.style)
         val frame=column().apply { setBackgroundColor(bg);setPadding(dp(6),0,dp(6),0) }
         val heading=row()
         heading.addView(text("TOOTH / COMPOSITE LOGGER",16f),LinearLayout.LayoutParams(0,-2,1f))
-        val close=Button(this).apply { text="Fechar";isAllCaps=false;setTextColor(teal);setOnClickListener { dialog.dismiss() } }
+        val close=Button(this).apply { text="Fechar";isAllCaps=false;setTextColor(accent);setOnClickListener { dialog.dismiss() } }
         heading.addView(close,LinearLayout.LayoutParams(dp(80),dp(48)));frame.addView(heading)
         val config=row()
         val selector=Spinner(this).apply {
@@ -1032,13 +1167,13 @@ class MainActivity : AppCompatActivity() {
         }
         triggerSelector=selector
         config.addView(selector,LinearLayout.LayoutParams(0,dp(42),1f))
-        triggerStatus=text("",11f,teal).apply { maxLines=2 }
+        triggerStatus=text("",11f,accent).apply { maxLines=2 }
         config.addView(triggerStatus,LinearLayout.LayoutParams(0,-2,1f));frame.addView(config)
         val body=row()
         val graph=column()
         triggerSummary=text("",11f,muted).apply { maxLines=2 };graph.addView(triggerSummary)
         triggerInspector=text("Toque no gráfico para inspecionar um evento",11f,muted).apply { maxLines=2 }
-        val scope=TriggerScopeView(this).apply { onInspect={ triggerInspector?.text=it } }
+        val scope=TriggerScopeView(this, appPalette).apply { onInspect={ triggerInspector?.text=it } }
         triggerScope=scope
         graph.addView(scope,LinearLayout.LayoutParams(-1,0,1f));graph.addView(triggerInspector)
         body.addView(graph,LinearLayout.LayoutParams(0,-1,1f))
@@ -1048,14 +1183,14 @@ class MainActivity : AppCompatActivity() {
         if (landscape) {
             body.addView(ScrollView(this).apply { addView(controls) }, LinearLayout.LayoutParams(dp(160), -1))
         } else frame.addView(controls)
-        fun control(label:String,parent:LinearLayout,action:()->Unit):Button = button(label,parent,action).apply {
+        fun control(label:String,parent:LinearLayout,emphasized:Boolean=false,action:()->Unit):Button = button(label,parent,emphasized,action).apply {
             minHeight = dp(48)
             layoutParams = if (parent.orientation == LinearLayout.HORIZONTAL)
                 LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
             else LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
         }
         val actions=if(landscape)controls else row().also { controls.addView(it) }
-        triggerStart=control("Iniciar captura",actions) { session.startTriggerLogger() }
+        triggerStart=control("Iniciar captura",actions,emphasized=true) { session.startTriggerLogger() }
         triggerStop=control("Congelar / parar",actions) { session.stopTriggerLogger() }
         triggerExport=control("Exportar CSV",actions) {
             session.transport.triggerCapture()?.let { capture ->
@@ -1100,7 +1235,7 @@ class MainActivity : AppCompatActivity() {
             !transport.supportsTriggerLogger(session.selectedTriggerMode) -> "INI sem logger compatível"
             else -> "$source · pronto para capturar"
         }
-        triggerStatus?.setTextColor(if(transport.triggerLoggerError()!=null) errorColor else teal)
+        triggerStatus?.setTextColor(if(transport.triggerLoggerError()!=null) errorColor else accent)
         triggerSummary?.text=when {
             capture==null -> "Composite: rotação, fase e sincronismo. Tooth: intervalo entre dentes em µs."
             capture.samples().isEmpty() -> "Bloco sem eventos válidos; verifique sensor, ligação e configuração de entrada."
@@ -1137,6 +1272,101 @@ class MainActivity : AppCompatActivity() {
         physical.addView(text("Bluetooth: pareie o adaptador SPP nas configurações do Android antes de conectar. A velocidade serial do módulo deve coincidir com a ECU.\n\nUSB: ligue a porta USB da Speeduino ao celular com um cabo de dados e, se necessário, um adaptador OTG. O padrão é 115200 baud, 8N1. Para uma porta RS232, use um conversor USB–RS232.", 14f, muted))
     }
 
+    private fun hexColor(color: Int) = String.format(Locale.ROOT, "#%06X", color and 0xffffff)
+
+    private fun themeSwatches() = row().apply {
+        setPadding(0, dp(4), 0, dp(8))
+        listOf("Cor principal" to accent, "Cor de destaque" to secondaryAccent).forEachIndexed { index, (label, color) ->
+            val swatch = column().apply {
+                addView(View(this@MainActivity).apply {
+                    background = shape(color, stroke = true, radius = 8)
+                }, LinearLayout.LayoutParams(-1, dp(24)))
+                addView(text(label, 13f).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+                contentDescription = "$label, ${hexColor(color)}"
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            }
+            addView(swatch, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (index == 0) marginEnd = dp(12)
+            })
+        }
+    }
+
+    private fun chooseNeedleColor() {
+        val controls = column().apply {
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+            isFocusableInTouchMode = true
+        }
+        val preview = View(this)
+        controls.addView(preview, LinearLayout.LayoutParams(-1, dp(28)))
+        val hex = EditText(this).apply {
+            hint = "#RRGGBB"
+            contentDescription = "Cor em hexadecimal"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            setSingleLine()
+        }
+        controls.addView(hex)
+        val sliders = listOf("Vermelho", "Verde", "Azul").map { label ->
+            val slider = SeekBar(this).apply {
+                max = 255
+                contentDescription = label
+            }
+            controls.addView(row().apply {
+                addView(text(label), LinearLayout.LayoutParams(dp(80), -2))
+                addView(slider, LinearLayout.LayoutParams(0, dp(48), 1f))
+            })
+            slider
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Cor dos ponteiros")
+            .setView(ScrollView(this).apply { addView(controls) })
+            .setNeutralButton("Usar tema") { _, _ ->
+                appPreferences.edit().remove("needle_color").apply()
+                render()
+            }
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Aplicar", null)
+            .show()
+        val apply = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        fun enteredColor(): Int? {
+            val digits = hex.text.toString().trim().removePrefix("#")
+            if (digits.length != 6 || digits.any { it.digitToIntOrNull(16) == null }) return null
+            return digits.toIntOrNull(16)?.or(0xff000000.toInt())
+        }
+        hex.doAfterTextChanged {
+            val color = enteredColor()
+            apply.isEnabled = color != null
+            hex.error = if (color == null) "Use seis dígitos hexadecimais" else null
+            if (color != null) {
+                preview.background = shape(color, stroke = true)
+                preview.contentDescription = "Prévia da cor ${hexColor(color)}"
+                sliders[0].progress = Color.red(color)
+                sliders[1].progress = Color.green(color)
+                sliders[2].progress = Color.blue(color)
+            }
+        }
+        sliders.forEach { slider ->
+            slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        val color = Color.rgb(sliders[0].progress, sliders[1].progress, sliders[2].progress)
+                        hex.setText(hexColor(color))
+                    }
+                }
+
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar) = Unit
+            })
+        }
+        hex.setText(hexColor(needleColor ?: secondaryAccent))
+        controls.requestFocus()
+        apply.setOnClickListener {
+            val color = enteredColor() ?: return@setOnClickListener
+            appPreferences.edit().putInt("needle_color", color).apply()
+            dialog.dismiss()
+            render()
+        }
+    }
+
     private fun appSettings() {
         title("Configurações")
         val (preferences, projectTools) = panes()
@@ -1154,6 +1384,25 @@ class MainActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("Cancelar", null)
                 .show()
+        }
+        button("Esquema de cores · ${colorScheme.label}", display) {
+            val current = colorScheme
+            val options = ColorScheme.entries
+            AlertDialog.Builder(this).setTitle("Esquema de cores")
+                .setSingleChoiceItems(options.map { it.label }.toTypedArray(), current.ordinal) { dialog, index ->
+                    val selected = options[index]
+                    dialog.dismiss()
+                    if (selected != current) {
+                        appPreferences.edit().putString("color_scheme", selected.name).apply()
+                        recreate()
+                    }
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
+        display.addView(themeSwatches())
+        button("Cor dos ponteiros · ${needleColor?.let(::hexColor) ?: "Automática"}", display, emphasized = true) {
+            chooseNeedleColor()
         }
         display.addView(androidx.appcompat.widget.SwitchCompat(this).apply {
             text = "Manter a tela ligada"

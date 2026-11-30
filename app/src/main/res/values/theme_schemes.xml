@@ -1,0 +1,46 @@
+<resources>
+    <attr name="speedroidColorRaised" format="color" />
+    <attr name="speedroidColorMuted" format="color" />
+    <attr name="speedroidColorWarning" format="color" />
+    <attr name="speedroidColorBorder" format="color" />
+
+    <style name="Theme.TunerStudioAndroid.Blue" parent="Theme.TunerStudioAndroid">
+        <item name="android:colorBackground">@color/speedroid_blue_background</item>
+        <item name="colorSurface">@color/speedroid_blue_panel</item>
+        <item name="colorPrimary">@color/speedroid_blue_accent</item>
+        <item name="colorSecondary">@color/speedroid_blue_secondary</item>
+        <item name="speedroidColorRaised">@color/speedroid_blue_raised</item>
+        <item name="speedroidColorMuted">@color/speedroid_blue_muted</item>
+        <item name="speedroidColorBorder">@color/speedroid_blue_border</item>
+    </style>
+
+    <style name="Theme.TunerStudioAndroid.Violet" parent="Theme.TunerStudioAndroid">
+        <item name="android:colorBackground">@color/speedroid_violet_background</item>
+        <item name="colorSurface">@color/speedroid_violet_panel</item>
+        <item name="colorPrimary">@color/speedroid_violet_accent</item>
+        <item name="colorSecondary">@color/speedroid_violet_secondary</item>
+        <item name="speedroidColorRaised">@color/speedroid_violet_raised</item>
+        <item name="speedroidColorMuted">@color/speedroid_violet_muted</item>
+        <item name="speedroidColorBorder">@color/speedroid_violet_border</item>
+    </style>
+
+    <style name="Theme.TunerStudioAndroid.Amber" parent="Theme.TunerStudioAndroid">
+        <item name="android:colorBackground">@color/speedroid_amber_background</item>
+        <item name="colorSurface">@color/speedroid_amber_panel</item>
+        <item name="colorPrimary">@color/speedroid_amber_accent</item>
+        <item name="colorSecondary">@color/speedroid_amber_secondary</item>
+        <item name="speedroidColorRaised">@color/speedroid_amber_raised</item>
+        <item name="speedroidColorMuted">@color/speedroid_amber_muted</item>
+        <item name="speedroidColorBorder">@color/speedroid_amber_border</item>
+    </style>
+
+    <style name="Theme.TunerStudioAndroid.Cyberpunk" parent="Theme.TunerStudioAndroid">
+        <item name="android:colorBackground">@color/speedroid_cyberpunk_background</item>
+        <item name="colorSurface">@color/speedroid_cyberpunk_panel</item>
+        <item name="colorPrimary">@color/speedroid_cyberpunk_accent</item>
+        <item name="speedroidColorRaised">@color/speedroid_cyberpunk_raised</item>
+        <item name="speedroidColorMuted">@color/speedroid_cyberpunk_muted</item>
+        <item name="speedroidColorBorder">@color/speedroid_cyberpunk_border</item>
+        <item name="colorSecondary">@color/speedroid_cyberpunk_secondary</item>
+    </style>
+</resources>

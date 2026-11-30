@@ -1,20 +1,50 @@
 package com.example.tunerstudioandroid.dashboard.vehicle;
 
+import com.example.tunerstudioandroid.AppPalette;
 import com.example.tunerstudioandroid.dashboard.vehicle.VectorPainter.*;
 import com.example.tunerstudioandroid.dashboard.vehicle.VehicleTelemetry.Reading;
 import java.util.List;
+import java.util.function.ToIntFunction;
 
 /** Original custom cluster artwork ported from TunerSpeeduino, retaining every path and scale. */
 public final class VehicleArtwork {
-    private static final Color INK = Color.web("#e4e4dc");
     private static final Color DIM = Color.web("#3f443f");
     private final VehicleTelemetry telemetry;
     private final VehicleModel model;
+    private final AppPalette palette;
+    private final Color ink;
+    private final Color needleColor;
+    private final Color needleHighlight;
+    private final Color rpmBarColor;
     private final VectorPainter painter = new VectorPainter();
     public VehicleArtwork(VehicleTelemetry telemetry, VehicleModel model) {
+        this(telemetry, model, null, null);
+    }
+
+    public VehicleArtwork(VehicleTelemetry telemetry, VehicleModel model, AppPalette palette, Integer customNeedleColor) {
         this.telemetry = telemetry;
         this.model = model;
+        this.palette = palette;
+        this.ink = themed("#e4e4dc", AppPalette::getText);
+        if (customNeedleColor == null) {
+            this.needleColor = themed("#ee3228", AppPalette::getSecondary);
+            this.needleHighlight = themed("#ff795c", AppPalette::getAccent);
+            this.rpmBarColor = themed("#c5ec6a", AppPalette::getSecondary);
+        } else {
+            this.needleColor = new Color(customNeedleColor);
+            this.needleHighlight = this.needleColor;
+            this.rpmBarColor = this.needleColor;
+        }
     }
+
+    private Color themed(String original, ToIntFunction<AppPalette> color) {
+        return palette == null ? Color.web(original) : new Color(color.applyAsInt(palette));
+    }
+
+    private Color dialInk() {
+        return palette == null && model == VehicleModel.ESCORT_ZETEC ? Color.web("#272e2c") : ink;
+    }
+
     public List<VectorPainter.Command> draw() {
         VectorPainter g = painter;
         g.clear();
@@ -86,7 +116,7 @@ public final class VehicleArtwork {
 
     private void shell(VectorPainter g, boolean escort) {
         g.save();
-        g.setFill(Color.web(escort ? "#444b4e" : "#181b1c"));
+        g.setFill(themed(escort ? "#444b4e" : "#181b1c", AppPalette::getRaised));
         g.beginPath();
         g.moveTo(60, 482);
         if (escort) {
@@ -109,24 +139,24 @@ public final class VehicleArtwork {
         g.quadraticCurveTo(55, 555, 60, 482);
         g.closePath();
         g.fill();
-        g.setStroke(Color.web("#535859"));
+        g.setStroke(themed("#535859", AppPalette::getBorder));
         g.setLineWidth(4);
         g.stroke();
-        g.setStroke(Color.web("#070909"));
+        g.setStroke(themed("#070909", AppPalette::getBackground));
         g.setLineWidth(1);
         g.stroke();
         g.restore();
     }
 
     private void face(VectorPainter g, double cx, double cy, double r) {
-        g.setFill(Color.web("#070909"));
+        g.setFill(themed("#070909", AppPalette::getBackground));
         g.fillOval(cx - r - 5, cy - r - 5, 2 * r + 10, 2 * r + 10);
-        g.setFill(Color.web(model == VehicleModel.ESCORT_ZETEC ? "#e3e5db" : "#121617"));
+        g.setFill(themed(model == VehicleModel.ESCORT_ZETEC ? "#e3e5db" : "#121617", AppPalette::getSurface));
         g.fillOval(cx - r, cy - r, 2 * r, 2 * r);
-        g.setStroke(Color.web("#393d3e"));
+        g.setStroke(themed("#393d3e", AppPalette::getBorder));
         g.setLineWidth(1.2);
         g.strokeOval(cx - r, cy - r, 2 * r, 2 * r);
-        g.setStroke(Color.web("#080b0c"));
+        g.setStroke(themed("#080b0c", AppPalette::getBackground));
         g.setLineWidth(3);
         g.strokeOval(cx - r - 3, cy - r - 3, 2 * r + 6, 2 * r + 6);
     }
@@ -134,7 +164,7 @@ public final class VehicleArtwork {
     private void dial(VectorPainter g, double cx, double cy, double r, double max,
                       double labelStep, double minorStep, double start, double sweep,
                       Reading reading, boolean tach, boolean escort) {
-        Color ink = model == VehicleModel.ESCORT_ZETEC ? Color.web("#272e2c") : INK;
+        Color ink = dialInk();
         face(g, cx, cy, r);
         int divisions = (int) Math.round(max / minorStep);
         for (int i = 0; i <= divisions; i++) {
@@ -142,7 +172,7 @@ public final class VehicleArtwork {
             boolean major = Math.abs(value / labelStep - Math.rint(value / labelStep)) < .0001;
             double angle = Math.toRadians(start - sweep * value / max);
             double outer = r * .94, inner = r * (major ? .83 : .886);
-            g.setStroke(tach && value >= (escort ? 6000 : 6500) ? Color.web("#d24c41") : ink);
+            g.setStroke(tach && value >= (escort ? 6000 : 6500) ? themed("#d24c41", AppPalette::getCritical) : ink);
             g.setLineWidth(major ? r * .022 : r * .009);
             g.strokeLine(cx + Math.cos(angle) * inner, cy - Math.sin(angle) * inner,
                     cx + Math.cos(angle) * outer, cy - Math.sin(angle) * outer);
@@ -159,14 +189,14 @@ public final class VehicleArtwork {
             text(g, "km/h", cx, escort ? cy - r * .27 : cy + r * .70, 17, ink);
             if (!escort) text(g, "km", cx, cy - r * .43, 11, ink);
         }
-        if (!reading.available()) text(g, "--", cx, cy + 30, 13, Color.web("#858b88"));
+        if (!reading.available()) text(g, "--", cx, cy + 30, 13, themed("#858b88", AppPalette::getMuted));
     }
 
     private void auxiliary(VectorPainter g, double cx, double cy, double r, Reading reading, boolean temp) {
-        Color ink = model == VehicleModel.ESCORT_ZETEC ? Color.web("#272e2c") : INK;
+        Color ink = dialInk();
         for (int i = 0; i <= 8; i++) {
             double angle = Math.toRadians(135 - i * 90.0 / 8);
-            g.setStroke(temp && i == 8 ? Color.web("#dc4a3b") : ink);
+            g.setStroke(temp && i == 8 ? themed("#dc4a3b", AppPalette::getCritical) : ink);
             g.setLineWidth(i % 4 == 0 ? 5 : 3);
             double inner = r * (i % 4 == 0 ? .73 : .82), outer = r * .98;
             g.strokeLine(cx + Math.cos(angle) * inner, cy - Math.sin(angle) * inner,
@@ -181,7 +211,7 @@ public final class VehicleArtwork {
         // C/H is a display calibration: 40–140 °C, with 90 °C at the middle mark.
         double fraction = temp ? reading.fraction(40, 140) : reading.fraction(0, 100);
         needle(g, cx, cy, r * .95, 135 - 90 * fraction, reading.available());
-        if (!reading.available()) text(g, "--", cx + 20, cy + 16, 11, Color.web("#8e9490"));
+        if (!reading.available()) text(g, "--", cx + 20, cy + 16, 11, themed("#8e9490", AppPalette::getMuted));
     }
 
     private void needle(VectorPainter g, double cx, double cy, double length, double angle, boolean available) {
@@ -191,10 +221,10 @@ public final class VehicleArtwork {
         // The black pivot surrounds the blade; the red needle stays visible across it.
         double hub = Math.max(5, length * .115);
         g.setFill(new LinearGradient(-hub, -hub, hub, hub, false, CycleMethod.NO_CYCLE,
-                new Stop(0, Color.web("#24282a")), new Stop(.5, Color.web("#111415")),
-                new Stop(1, Color.web("#050707"))));
+                new Stop(0, themed("#24282a", AppPalette::getRaised)), new Stop(.5, themed("#111415", AppPalette::getSurface)),
+                new Stop(1, themed("#050707", AppPalette::getBackground))));
         g.fillOval(-hub, -hub, hub * 2, hub * 2);
-        g.setStroke(Color.web("#020404"));
+        g.setStroke(themed("#020404", AppPalette::getBorder));
         g.setLineWidth(1.2);
         g.strokeOval(-hub, -hub, hub * 2, hub * 2);
         // Profile traced proportionally from the supplied Escort replacement needle:
@@ -209,9 +239,9 @@ public final class VehicleArtwork {
         g.fillPolygon(xs, ys, 6);
         g.restore();
         g.setGlobalAlpha(available ? 1 : .38);
-        g.setFill(Color.web("#ee3228"));
+        g.setFill(needleColor);
         g.fillPolygon(xs, ys, 6);
-        g.setFill(Color.web("#ff795c"));
+        g.setFill(needleHighlight);
         g.fillPolygon(new double[] {-length * .38, -length * .10, length * .985, length},
                 new double[] {0, -width, -width * .18, 0}, 4);
         g.restore();
@@ -225,28 +255,28 @@ public final class VehicleArtwork {
             display = String.format(java.util.Locale.ROOT, "%0" + digits + "d", count);
             display = display.substring(Math.max(0, display.length() - digits));
         }
-        g.setFill(Color.web("#080a09"));
+        g.setFill(themed("#080a09", AppPalette::getBackground));
         g.fillRoundRect(cx - width / 2, cy - 11, width, 23, 3, 3);
-        g.setStroke(Color.web("#363c39"));
+        g.setStroke(themed("#363c39", AppPalette::getBorder));
         g.setLineWidth(1);
         g.strokeRoundRect(cx - width / 2, cy - 11, width, 23, 3, 3);
         double cell = width / digits;
         for (int i = 0; i < digits; i++) {
             double x = cx - width / 2 + cell * (i + .5);
-            g.setFill(trip && i == digits - 1 ? Color.web("#a7aa99") : Color.web("#1c211d"));
+            g.setFill(trip && i == digits - 1 ? themed("#a7aa99", AppPalette::getRaised) : themed("#1c211d", AppPalette::getRaised));
             g.fillRect(x - cell / 2 + 1, cy - 9, cell - 2, 19);
             text(g, display.substring(i, i + 1), x, cy + 1, 16,
-                    trip && i == digits - 1 ? Color.web("#20241f") : INK);
+                    trip && i == digits - 1 ? themed("#20241f", AppPalette::getAccent) : ink);
         }
     }
 
     private void resetStem(VectorPainter g, double x, double y) {
-        g.setFill(Color.web("#060808"));
+        g.setFill(themed("#060808", AppPalette::getBackground));
         g.fillOval(x - 9, y - 9, 18, 18);
-        g.setStroke(Color.web("#4a4d4d"));
+        g.setStroke(themed("#4a4d4d", AppPalette::getBorder));
         g.setLineWidth(1.4);
         g.strokeOval(x - 8, y - 8, 16, 16);
-        g.setFill(Color.web("#242828"));
+        g.setFill(themed("#242828", AppPalette::getRaised));
         g.fillRoundRect(x - 5, y - 18, 10, 19, 4, 4);
     }
 
@@ -257,7 +287,7 @@ public final class VehicleArtwork {
 
     private void dataState(VectorPainter g) {
         if (!telemetry.rpm().available() && !telemetry.speedKmh().available() && !telemetry.coolantC().available()) {
-            text(g, "SEM DADOS DA ECU", 600, 592, 11, Color.web("#727b79"));
+            text(g, "SEM DADOS DA ECU", 600, 592, 11, themed("#727b79", AppPalette::getMuted));
         }
     }
 
@@ -331,14 +361,14 @@ public final class VehicleArtwork {
     private void drawRally(VectorPainter g) {
         // Competition display: shift scale, primary readings, then eight sensor cells.
         g.setFill(new LinearGradient(0, 45, 0, 575, false, CycleMethod.NO_CYCLE,
-                new Stop(0, Color.web("#39434b")), new Stop(.1, Color.web("#20282e")),
-                new Stop(1, Color.web("#10161b"))));
+                new Stop(0, themed("#39434b", AppPalette::getRaised)), new Stop(.1, themed("#20282e", AppPalette::getSurface)),
+                new Stop(1, themed("#10161b", AppPalette::getSurface))));
         g.fillRoundRect(30, 45, 1140, 530, 44, 44);
-        g.setStroke(Color.web("#59636b")); g.setLineWidth(2);
+        g.setStroke(themed("#59636b", AppPalette::getBorder)); g.setLineWidth(2);
         g.strokeRoundRect(30, 45, 1140, 530, 44, 44);
-        g.setFill(Color.web("#05090c"));
+        g.setFill(themed("#05090c", AppPalette::getBackground));
         g.fillRoundRect(78, 85, 1044, 455, 12, 12);
-        g.setStroke(Color.web("#303a40")); g.setLineWidth(1);
+        g.setStroke(themed("#303a40", AppPalette::getBorder)); g.setLineWidth(1);
         g.strokeRoundRect(78, 85, 1044, 455, 12, 12);
         for (double x : new double[] {53, 1147}) {
             for (double y : new double[] {75, 545}) {
@@ -346,8 +376,8 @@ public final class VehicleArtwork {
                 g.setStroke(Color.web("#69737a")); g.strokeLine(x - 3, y, x + 3, y);
             }
         }
-        text(g, "RALLY", 163, 115, 20, INK);
-        text(g, "TELEMETRY", 274, 116, 11, Color.web("#94a4ae"));
+        text(g, "RALLY", 163, 115, 20, ink);
+        text(g, "TELEMETRY", 274, 116, 11, themed("#94a4ae", AppPalette::getMuted));
         statusFlag(g, 560, 115, "RUN", telemetry.active("running"), false);
         statusFlag(g, 710, 115, "SYNC", telemetry.active("sync"), false);
         statusFlag(g, 860, 115, "ERR", telemetry.active("error"), true);
@@ -355,12 +385,12 @@ public final class VehicleArtwork {
         drawRpmBar(g, 130, 176, 940, 25);
         digitalValue(g, 325, 285, telemetry.rpm().text(0), "RPM");
         digitalValue(g, 875, 285, telemetry.speedKmh().text(0), "km/h");
-        g.setFill(Color.web("#111c21")); g.fillRoundRect(535, 227, 130, 133, 12, 12);
-        g.setStroke(Color.web("#43565e")); g.strokeRoundRect(535, 227, 130, 133, 12, 12);
+        g.setFill(themed("#111c21", AppPalette::getSurface)); g.fillRoundRect(535, 227, 130, 133, 12, 12);
+        g.setStroke(themed("#43565e", AppPalette::getBorder)); g.strokeRoundRect(535, 227, 130, 133, 12, 12);
         Reading gear = telemetry.read("gear");
-        text(g, gear.available() ? gear.getValue() == 0 ? "N" : gear.text(0) : "--", 600, 283, 76, Color.web("#d4ef75"));
-        text(g, "GEAR", 600, 339, 12, Color.web("#a4b2bd"));
-        g.setStroke(Color.web("#26343c")); g.setLineWidth(1);
+        text(g, gear.available() ? gear.getValue() == 0 ? "N" : gear.text(0) : "--", 600, 283, 76, themed("#d4ef75", AppPalette::getAccent));
+        text(g, "GEAR", 600, 339, 12, themed("#a4b2bd", AppPalette::getMuted));
+        g.setStroke(themed("#26343c", AppPalette::getBorder)); g.setLineWidth(1);
         g.strokeLine(110, 380, 1090, 380);
         rallyTelemetry(g, 232, 411, "EXHAUST", telemetry.temperatureC("exhaustTemp", "egt"), "°C");
         rallyTelemetry(g, 477, 411, "OIL TEMP", telemetry.temperatureC("oilTemp"), "°C");
@@ -379,12 +409,17 @@ public final class VehicleArtwork {
         int active = (int) Math.floor(telemetry.rpm().fraction(0, 8000) * segments);
         for (int i = 0; i <= 8; i++) {
             double tickX = x + width * i / 8;
-            text(g, Integer.toString(i), tickX, y - 19, 14, i >= 7 ? Color.web("#ff7966") : INK);
+            text(g, Integer.toString(i), tickX, y - 19, 14, i >= 7 ? themed("#ff7966", AppPalette::getCritical) : ink);
         }
         for (int i = 0; i < segments; i++) {
-            g.setFill(i >= 33 ? Color.web(i < active ? "#ff5146" : "#351d1f")
-                    : i >= 28 ? Color.web(i < active ? "#ffc75a" : "#332b19")
-                    : Color.web(i < active ? "#c5ec6a" : "#1d2b26"));
+            boolean lit = i < active;
+            if (i >= 33) {
+                g.setFill(lit ? themed("#ff5146", AppPalette::getCritical) : Color.web("#351d1f"));
+            } else if (i >= 28) {
+                g.setFill(lit ? themed("#ffc75a", AppPalette::getWarning) : Color.web("#332b19"));
+            } else {
+                g.setFill(lit ? rpmBarColor : themed("#1d2b26", AppPalette::getRaised));
+            }
             g.fillRoundRect(x + i * (sw + gap), y, sw, height, 2, 2);
         }
     }
@@ -396,16 +431,16 @@ public final class VehicleArtwork {
     }
 
     private void rallyTelemetry(VectorPainter g, double x, double y, String label, Reading reading, String unit) {
-        g.setFill(Color.web("#10191e"));
+        g.setFill(themed("#10191e", AppPalette::getSurface));
         g.fillRoundRect(x - 117, y - 21, 234, 64, 6, 6);
-        text(g, label, x, y - 5, 11, Color.web("#a3b3bd"));
-        fittedText(g, reading.text(1), x - 25, y + 21, 26, reading.available() ? INK : Color.web("#6f818b"), 140, false);
-        fittedText(g, unit, x + 88, y + 24, 12, Color.web("#a3b3bd"), 40, false);
+        text(g, label, x, y - 5, 11, themed("#a3b3bd", AppPalette::getMuted));
+        fittedText(g, reading.text(1), x - 25, y + 21, 26, reading.available() ? ink : themed("#6f818b", AppPalette::getMuted), 140, false);
+        fittedText(g, unit, x + 88, y + 24, 12, themed("#a3b3bd", AppPalette::getMuted), 40, false);
     }
 
     private void digitalValue(VectorPainter g, double x, double y, String value, String units) {
-        fittedText(g, value, x, y, 78, INK, 340, true);
-        text(g, units, x, y + 62, 15, Color.web("#a4b2bd"));
+        fittedText(g, value, x, y, 78, themed("#e4e4dc", AppPalette::getAccent), 340, true);
+        text(g, units, x, y + 62, 15, themed("#a4b2bd", AppPalette::getMuted));
     }
 
     private void fittedText(VectorPainter g, String value, double x, double y, double size,

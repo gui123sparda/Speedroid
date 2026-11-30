@@ -16,7 +16,7 @@ Para começar, siga o [guia de aprendizado](learning.md). Para trabalhar no cód
 - Velocidade GPS independente da conexão com a ECU e aceleração linear do celular. Predição breve entre leituras de GPS válidas.
 - Log CSV a 5 Hz, histórico de comunicação e demonstração claramente identificada.
 - **Tooth / Composite Logger** em **Logs**, com intervalos entre dentes e trilhas digitais de rotação, fase e sincronismo, captura contínua, congelamento, cursor, zoom e CSV. Veja [uso e protocolo](docs/trigger-logger/README.md).
-- Aba **Configurações** com temas claro, escuro e do sistema, opção de manter a tela ligada, permissões de GPS e arquivos INI/MSQ.
+- Aba **Configurações** com modos Claro, Escuro e Sistema, esquemas de cores Original, Azul, Violeta, Âmbar e Cyberpunk 2077, opção de manter a tela ligada, permissões de GPS e arquivos INI/MSQ.
 - Sessão de ajuste persistida localmente; alterações pendentes continuam pendentes após reiniciar. Rotação da tela preserva a sessão.
 
 ## Compilar e instalar
@@ -29,6 +29,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 O `local.properties` informa o SDK Android da máquina. Não é necessário manter o projeto Java de origem instalado: o núcleo e o INI estão incluídos nesta pasta. O APK de debug é destinado a desenvolvimento; uma distribuição pública precisa de chave de assinatura própria.
+
+### Celular virtual
+
+No Android Studio, abra **Tools → Device Manager** e use o **Speedroid_Test**. Se precisar recriá-lo, escolha o perfil **Pixel 7** e uma imagem **Android API 37**. Na barra superior, selecione a configuração **Speedroid no emulador**, escolha **Speedroid_Test** como destino e clique em **Run**. [Android Developers](https://developer.android.com/studio/run/emulator)
+
+No Speedroid, abra **Conexão → Iniciar demonstração** para testar com telemetria simulada. Para executar os testes instrumentados no emulador, consulte [Verificação](#verificação).
 
 ## Primeira utilização
 
@@ -78,7 +84,7 @@ Use o seletor na aba **Painel** para trocar o arquivo. **Tela cheia** preserva a
 
 **Importar painel (.dash ou RealDash)** adiciona o arquivo à lista e seleciona o painel importado. A lista e a seleção são restauradas ao abrir o app. A importação aceita XML TunerStudio `.dash` 3.0 e arquivos RealDash `.rd` ou `.rdash` do formato binário 4, com até 16 MiB. No RealDash são suportados o layout estático, imagens PNG embutidas, mostradores numéricos, barras e instrumentos de agulha. Os canais mapeados incluem RPM, VSS, GPS, MAP, TPS, AFR e temperaturas. Quando o arquivo contém várias vistas detectáveis, a primeira é exibida. Animações, ações, mapas interativos e efeitos personalizados ficam desativados. **Detalhes do painel** mostra os elementos ou canais sem suporte.
 
-Os desenhos personalizados **Rally**, **Escort Zetec 1.8** e **Mondeo 2.0 (1997)** foram portados dos vetores JavaFX para Canvas Android, preservando as coordenadas 1200 × 620, carcaças, mostradores, agulhas, símbolos e fontes DejaVu. Estão no mesmo seletor dos arquivos `.dash`, funcionam em tela cheia e guardam seleção e extremos na sessão. O velocímetro usa a fonte VSS escolhida, incluindo GPS; combustível, hodômetro e sensores não disponíveis continuam sem leitura. O painel nativo genérico permanece como alternativa, com paletas Verde/Azul/Âmbar distintas desses três desenhos. Veja as [capturas comparativas](docs/vehicle-review/index.html). A edição de mapas é uma grade 2D; a superfície 3D, o desfazer de células e plugins/ferramentas proprietários do TunerStudio não foram portados. Widgets INI sem editor Android específico aparecem como informação. Subpainéis ficam agrupados no diálogo principal; a busca também encontra os painéis internos. Campos e painéis condicionais são reavaliados após cada edição. Painéis de mapas/curvas abrem seus editores e o comando de combustível requerido abre a calculadora local.
+Os desenhos personalizados **Rally**, **Escort Zetec 1.8** e **Mondeo 2.0 (1997)** foram portados dos vetores JavaFX para Canvas Android, preservando as coordenadas 1200 × 620, carcaças, mostradores, agulhas, símbolos e fontes DejaVu. Estão no mesmo seletor dos arquivos `.dash`, funcionam em tela cheia e guardam seleção e extremos na sessão. O velocímetro usa a fonte VSS escolhida, incluindo GPS; combustível, hodômetro e sensores não disponíveis continuam sem leitura. As amostras **Cor principal** e **Cor de destaque** em **Configurações → Aparência** mostram as duas cores ativas. Elas identificam os eixos e os extremos da escala nas tabelas e separam os sinais no osciloscópio. O esquema escolhido colore também os instrumentos do painel nativo, dos painéis vetoriais e dos arquivos .dash e RealDash, inclusive em tela cheia. O esquema **Original** restaura as cores dos desenhos e permite escolher Verde, Azul ou Âmbar no painel nativo. Imagens incorporadas, como ícones de estado, preservam suas cores. Em **Cor dos ponteiros**, escolha os canais RGB ou informe um código hexadecimal. **Usar tema** restaura a cor automática. Veja as [capturas comparativas](docs/vehicle-review/index.html). A edição de mapas é uma grade 2D; a superfície 3D, o desfazer de células e plugins/ferramentas proprietários do TunerStudio não foram portados. Widgets INI sem editor Android específico aparecem como informação. Subpainéis ficam agrupados no diálogo principal; a busca também encontra os painéis internos. Campos e painéis condicionais são reavaliados após cada edição. Painéis de mapas/curvas abrem seus editores e o comando de combustível requerido abre a calculadora local.
 
 ## Verificação
 

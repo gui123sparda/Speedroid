@@ -1,12 +1,19 @@
 package com.example.tunerstudioandroid
 
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.espresso.Espresso.onData
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.*
 import androidx.test.espresso.matcher.ViewMatchers.*
@@ -18,6 +25,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import android.widget.EditText
+import com.example.tunerstudioandroid.dashboard.DashView
+import com.example.tunerstudioandroid.dashboard.vehicle.VehiclePanelView
+import org.hamcrest.Matchers.equalTo
 
 @RunWith(AndroidJUnit4::class)
 class MapAndSettingsTest {
@@ -131,6 +141,107 @@ class MapAndSettingsTest {
         onView(withText("Tema · Claro")).perform(scrollTo(), click())
         onView(withText("Escuro")).inRoot(isDialog()).perform(click())
         onView(withText("Tema · Escuro")).check(androidx.test.espresso.assertion.ViewAssertions.matches(isDisplayed()))
+    }
+
+    @Test fun colorSchemeChangesRenderedColorsInBothModesAndSurvivesRecreation() {
+        fun choose(label: String, option: String) {
+            onView(withText(label)).perform(scrollTo(), click())
+            onView(withText(option)).inRoot(isDialog()).perform(click())
+        }
+        fun assertColors(scheme: String, background: String, accent: String) {
+            onView(withText("Esquema de cores · $scheme")).check { view, error ->
+                if (error != null) throw error
+                assertEquals(Color.parseColor(accent), (view as TextView).currentTextColor)
+            }
+            activity.scenario.onActivity { current ->
+                val root = current.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+                assertEquals(Color.parseColor(background), (root.background as ColorDrawable).color)
+            }
+        }
+
+        lateinit var prefs: SharedPreferences
+        lateinit var selectedDashboard: String
+        var savedAppearance: String? = null
+        var savedScheme: String? = null
+        activity.scenario.onActivity {
+            prefs = it.getSharedPreferences("app_settings", 0)
+            savedAppearance = prefs.getString("appearance", null)
+            savedScheme = prefs.getString("color_scheme", null)
+            selectedDashboard = ViewModelProvider(it)[StudioModel::class.java].session.dashboards.selectedId
+        }
+        try {
+            if (savedAppearance !in listOf(null, "DARK") || savedScheme !in listOf(null, "ORIGINAL")) {
+                prefs.edit().putString("appearance", "DARK").putString("color_scheme", "ORIGINAL").apply()
+                activity.scenario.recreate()
+            }
+            onView(withContentDescription("Configurações")).perform(click())
+            assertColors("Original", "#090F16", "#6AE8C9")
+            choose("Esquema de cores · Original", "Azul")
+            assertColors("Azul", "#091523", "#88C4FF")
+            choose("Tema · Escuro", "Claro")
+            assertColors("Azul", "#EBF3FC", "#175596")
+            choose("Esquema de cores · Azul", "Violeta")
+            assertColors("Violeta", "#F5EFF8", "#6E3392")
+            choose("Tema · Claro", "Escuro")
+            activity.scenario.recreate()
+            assertColors("Violeta", "#170F23", "#D8A8FF")
+            choose("Esquema de cores · Violeta", "Âmbar")
+            assertColors("Âmbar", "#1B110A", "#FFB854")
+            choose("Tema · Escuro", "Claro")
+            assertColors("Âmbar", "#FFF3DF", "#794400")
+            choose("Esquema de cores · Âmbar", "Cyberpunk 2077")
+            assertColors("Cyberpunk 2077", "#F8F2D5", "#625100")
+            choose("Tema · Claro", "Escuro")
+            assertColors("Cyberpunk 2077", "#12111C", "#F8EC51")
+
+            fun selectDashboard(name: String) {
+                onView(withContentDescription("Selecionar painel")).perform(scrollTo(), click())
+                onData(equalTo(name)).perform(click())
+            }
+            fun assertPanelBackground(view: View?, error: Exception?) {
+                if (error != null) throw error
+                val panel = requireNotNull(view)
+                val size = 64
+                val sample = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                try {
+                    val canvas = Canvas(sample)
+                    canvas.scale(size.toFloat() / panel.width, size.toFloat() / panel.height)
+                    panel.draw(canvas)
+                    val matches = (0 until size).sumOf { x ->
+                        (0 until size).count { y ->
+                            val pixel = sample.getPixel(x, y)
+                            Color.red(pixel) in 17..19 && Color.green(pixel) in 16..18 && Color.blue(pixel) in 27..29
+                        }
+                    }
+                    assertTrue("The Cyberpunk background must be visible in the panel", matches > size)
+                } finally {
+                    sample.recycle()
+                }
+            }
+
+            onView(withContentDescription("Painel")).perform(click())
+            selectDashboard("Sweep")
+            onView(isAssignableFrom(DashView::class.java)).check { view, error -> assertPanelBackground(view, error) }
+            onView(withText("Tela cheia")).perform(scrollTo(), click())
+            onView(isAssignableFrom(DashView::class.java)).inRoot(isDialog())
+                .check { view, error -> assertPanelBackground(view, error) }
+            onView(withContentDescription("Sair da tela cheia")).inRoot(isDialog()).perform(click())
+            selectDashboard("Rally")
+            onView(isAssignableFrom(VehiclePanelView::class.java)).check { view, error -> assertPanelBackground(view, error) }
+            selectDashboard("Painel nativo")
+            onView(isAssignableFrom(GaugeView::class.java)).check { view, error ->
+                if (error != null) throw error
+                assertEquals(Color.parseColor("#A1B2FF"), (view as GaugeView).accent)
+            }
+            onView(withContentDescription("Configurações")).perform(click())
+            choose("Esquema de cores · Cyberpunk 2077", "Original")
+            assertColors("Original", "#090F16", "#6AE8C9")
+        } finally {
+            activity.scenario.onActivity {
+                prefs.edit().putString("appearance", savedAppearance).putString("color_scheme", savedScheme).commit()
+                ViewModelProvider(it)[StudioModel::class.java].session.dashboards.selectedId = selectedDashboard
+            }
+        }
     }
 
     @Test fun settingsDoNotListInternalPanelsAsSeparateFeatures() {

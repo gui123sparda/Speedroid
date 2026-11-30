@@ -5,7 +5,40 @@
     <color name="speedroid_text">#142333</color>
     <color name="speedroid_muted">#465C71</color>
     <color name="speedroid_accent">#00644F</color>
+    <color name="speedroid_secondary">#175B9C</color>
     <color name="speedroid_warning">#805000</color>
     <color name="speedroid_border">#B2C2D1</color>
     <color name="speedroid_error">#A32933</color>
+
+    <color name="speedroid_blue_background">#EBF3FC</color>
+    <color name="speedroid_blue_panel">#F9FCFF</color>
+    <color name="speedroid_blue_raised">#DAEAFB</color>
+    <color name="speedroid_blue_accent">#175596</color>
+    <color name="speedroid_blue_secondary">#88490D</color>
+    <color name="speedroid_blue_muted">#2F526F</color>
+    <color name="speedroid_blue_border">#9EB8D2</color>
+
+    <color name="speedroid_violet_background">#F5EFF8</color>
+    <color name="speedroid_violet_panel">#FEFAFF</color>
+    <color name="speedroid_violet_raised">#EDE0F3</color>
+    <color name="speedroid_violet_accent">#6E3392</color>
+    <color name="speedroid_violet_secondary">#9B3062</color>
+    <color name="speedroid_violet_muted">#5E4868</color>
+    <color name="speedroid_violet_border">#C5AACC</color>
+
+    <color name="speedroid_amber_background">#FFF3DF</color>
+    <color name="speedroid_amber_panel">#FFFAF0</color>
+    <color name="speedroid_amber_raised">#F4DEB9</color>
+    <color name="speedroid_amber_accent">#794400</color>
+    <color name="speedroid_amber_secondary">#255895</color>
+    <color name="speedroid_amber_muted">#624828</color>
+    <color name="speedroid_amber_border">#CBA976</color>
+
+    <color name="speedroid_cyberpunk_background">#F8F2D5</color>
+    <color name="speedroid_cyberpunk_panel">#FFFCED</color>
+    <color name="speedroid_cyberpunk_raised">#EDE5BF</color>
+    <color name="speedroid_cyberpunk_accent">#625100</color>
+    <color name="speedroid_cyberpunk_muted">#51495C</color>
+    <color name="speedroid_cyberpunk_border">#AEA071</color>
+    <color name="speedroid_cyberpunk_secondary">#35469C</color>
 </resources>

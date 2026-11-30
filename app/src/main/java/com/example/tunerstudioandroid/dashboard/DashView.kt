@@ -1,10 +1,12 @@
 package com.example.tunerstudioandroid.dashboard
 
 import android.content.Context
+import com.example.tunerstudioandroid.AppPalette
 import android.graphics.*
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.*
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.customview.widget.ExploreByTouchHelper
@@ -23,10 +25,17 @@ class DashView(
     private val expression: (String, Double) -> Double,
     private val action: (String) -> Unit,
     private val inspect: (String) -> Unit = {},
-    private val history: DashHistory = DashHistory()
+    private val history: DashHistory = DashHistory(),
+    private val palette: AppPalette? = null,
+    private val needleColor: Int? = null,
+    private val fullscreenPalette: AppPalette? = null,
+    statusSlot: DashGeometry.Box? = null
 ) : View(context), PanelSurface {
     override val view: View get()=this
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val needleTint = (needleColor ?: palette?.secondary)?.let {
+        PorterDuffColorFilter(it, PorterDuff.Mode.SRC_IN)
+    }
     private val rectangle=RectF()
     private val hsv=FloatArray(3)
     private val path=Path()
@@ -37,6 +46,13 @@ class DashView(
     override val diagnostics=linkedSetOf<String>().apply { addAll(definition.diagnostics()) }
     private val designHeight = definition.clusterProperties()["designAspectRatio"]?.toDoubleOrNull()
         ?.takeIf { it in 0.25..5.0 }?.let { 1200.0 / it } ?: 620.0
+    override val statusIndicator = fullscreenPalette?.let { colors ->
+        (statusSlot ?: DashGeometry.statusSlot(definition.components(), designHeight))
+            ?.let { PanelStatusIndicator(it, colors) }
+    }
+    private val clusterColor = palette?.background ?: DashGeometry.argb(
+        definition.clusterProperties()["clusterBackgroundColor"].orEmpty(), Color.BLACK
+    )
     private var viewport=DashGeometry.viewport(1.0,1.0,designHeight=designHeight)
     private var zoom=1f
     private var panX=0f
@@ -111,16 +127,19 @@ class DashView(
         setMeasuredDimension(width,resolveSize(desired,heightSpec))
     }
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
-        viewport=DashGeometry.viewport(w.toDouble(),h.toDouble(),designHeight=designHeight);constrainPan();accessibility.invalidateRoot()
+        viewport=DashGeometry.viewport(w.toDouble(),h.toDouble(),designHeight=designHeight)
+        constrainPan()
+        accessibility.invalidateRoot()
     }
     override fun onDraw(canvas:Canvas) {
         val now=SystemClock.elapsedRealtime()
         val dt=if(lastFrame==0L) 0.1 else ((now-lastFrame)/1000.0).coerceIn(0.0,0.1)
         lastFrame=now;moving=false
-        canvas.drawColor(Color.BLACK)
+        canvas.drawColor(if (fullscreenPalette != null) clusterColor else palette?.background ?: Color.BLACK)
         canvas.save();canvas.translate(panX,panY);canvas.scale(zoom,zoom)
         canvas.clipRect(viewport.x.toFloat(),viewport.y.toFloat(),(viewport.x+viewport.width).toFloat(),(viewport.y+viewport.height).toFloat())
-        paint.style=Paint.Style.FILL;paint.color=DashGeometry.argb(definition.clusterProperties()["clusterBackgroundColor"] ?: "",Color.BLACK)
+        paint.style=Paint.Style.FILL
+        paint.color=clusterColor
         canvas.drawRect(viewport.x.toFloat(),viewport.y.toFloat(),(viewport.x+viewport.width).toFloat(),(viewport.y+viewport.height).toFloat(),paint)
         clusterBackground(canvas)
         for(index in states.indices) {
@@ -162,6 +181,17 @@ class DashView(
             }
             canvas.restore()
         }
+        statusIndicator?.let { indicator ->
+            canvas.save()
+            canvas.translate(viewport.x.toFloat(), viewport.y.toFloat())
+            val scale = (viewport.width / 1200.0).toFloat()
+            canvas.scale(scale, scale)
+            indicator.draw(canvas)
+            canvas.restore()
+            if (ViewCompat.getStateDescription(this) != indicator.description) {
+                ViewCompat.setStateDescription(this, indicator.description)
+            }
+        }
         canvas.restore()
         if(moving && isShown && windowVisibility==VISIBLE)postInvalidateOnAnimation()
     }
@@ -194,7 +224,21 @@ class DashView(
         fun resolveScale() { minimum=n("MinVP",n("Min",0.0));maximum=n("MaxVP",n("Max",100.0)) }
         val fraction get()=DashGeometry.fraction(state.displayed,minimum,maximum,c.flag("PegLimits",true))
         val digits get()=n("ValueDigitsVP",n("ValueDigits",0.0)).toInt().coerceIn(0,6)
-        fun color(key:String,default:Int)=DashGeometry.argb(c.text(key),default)
+        fun color(key: String, default: Int): Int {
+            val original = DashGeometry.argb(c.text(key), default)
+            val colors = palette ?: return original
+            if (Color.alpha(original) == 0) return original
+            val themed = when (key) {
+                "BackColor" -> colors.surface
+                "TrimColor" -> colors.border
+                "FontColor" -> if (c.text("BackgroundImageFileName") in images) original else colors.text
+                "NeedleColor" -> colors.secondary
+                "WarnColor" -> colors.warning
+                "CriticalColor" -> colors.critical
+                else -> original
+            }
+            return ColorUtils.setAlphaComponent(themed, Color.alpha(original))
+        }
         fun valueColor(value:Double?,normal:Int):Int {
             if(value==null)return normal
             if(value<n("LowCriticalVP",n("LowCritical",-Double.MAX_VALUE)) || value>n("HighCriticalVP",n("HighCritical",Double.MAX_VALUE)))return color("CriticalColor",Color.RED)
@@ -239,11 +283,17 @@ class DashView(
     }
     private fun readout(canvas:Canvas,f:Frame) {
         rectangle.set(0f,0f,f.w,f.h);paint.style=Paint.Style.FILL
-        paint.color=f.valueColor(f.reading.value,f.color("BackColor",Color.TRANSPARENT))
+        val background = f.color("BackColor", Color.TRANSPARENT)
+        paint.color = if (palette == null) f.valueColor(f.reading.value, background) else background
         val radius=min(15f,f.h*.14f);canvas.drawRoundRect(rectangle,radius,radius,paint)
         bitmap(canvas,f.c.text("BackgroundImageFileName"),f.w,f.h)
         val ink=f.color("FontColor",Color.WHITE)
-        text(canvas,f,f.valueText(),f.w/2,f.h*.38f,f.h*.86f+f.n("FontSizeAdjustment",0.0).toFloat(),f.w*.96f,if(f.reading.value==null)Color.GRAY else ink)
+        val readingInk = when {
+            f.reading.value == null -> palette?.muted ?: Color.GRAY
+            palette != null -> f.valueColor(f.reading.value, palette.accent)
+            else -> ink
+        }
+        text(canvas,f,f.valueText(),f.w/2,f.h*.38f,f.h*.86f+f.n("FontSizeAdjustment",0.0).toFloat(),f.w*.96f,readingInk)
         val label=f.c.text("Title")+(if(f.reading.units.isBlank()) "" else " (${f.reading.units})")
         text(canvas,f,label,f.w/2,f.h*.84f,f.h*.24f,f.w*.96f,ink);border(canvas,f)
     }
@@ -265,7 +315,7 @@ class DashView(
         val pad=max(1f,f.n("BorderWidth",1.0).toFloat())
         val reverse=f.c.flag("CounterClockwise",false)
         val fraction=f.fraction.coerceIn(0.0,1.0).toFloat()
-        val normal=f.color("FontColor",Color.WHITE)
+        val normal=needleColor ?: palette?.secondary ?: f.color("FontColor",Color.WHITE)
         val color=f.valueColor(f.reading.value,normal)
         if(f.reading.value!=null) {
             when(f.c.painter()) {
@@ -276,7 +326,7 @@ class DashView(
                 "Vertical Bar Gauge","Vertical Dashed Bar Gauge" -> {
                     val length=(f.h-2*pad)*fraction
                     rect(canvas,pad,if(reverse)pad else f.h-pad-length,max(0f,f.w-2*pad),length,color)
-                    if(f.c.painter().contains("Dashed")) for(y in pad.toInt() until f.h.toInt() step 8)line(canvas,pad,y.toFloat(),f.w-pad,y.toFloat(),2f,Color.BLACK)
+                    if(f.c.painter().contains("Dashed")) for(y in pad.toInt() until f.h.toInt() step 8)line(canvas,pad,y.toFloat(),f.w-pad,y.toFloat(),2f,palette?.surface ?: Color.BLACK)
                 }
                 else -> {
                     val length=(f.w-2*pad)*fraction
@@ -329,21 +379,33 @@ class DashView(
             }
         }
         val angle=Math.toRadians(low-sweep*f.fraction*direction)
-        val needle=f.color("NeedleColor",Color.RED)
+        val needle=needleColor ?: f.color("NeedleColor",Color.RED)
         val tx=cx+(cos(angle)*rx*.9).toFloat();val ty=cy-(sin(angle)*ry*.9).toFloat()
         val thickness=max(3f,f.w*.008f)
         path.reset();path.moveTo(cx-(sin(angle)*thickness).toFloat(),cy-(cos(angle)*thickness).toFloat())
         path.lineTo(tx,ty);path.lineTo(cx+(sin(angle)*thickness).toFloat(),cy+(cos(angle)*thickness).toFloat())
         path.lineTo(cx-(cos(angle)*f.w*.025).toFloat(),cy+(sin(angle)*f.h*.025).toFloat());path.close()
-        paint.style=Paint.Style.FILL;paint.color=if(f.reading.value==null)Color.DKGRAY else needle;canvas.drawPath(path,paint)
-        if(f.c.text("NeedleImageFileName").isNotBlank()) {
-            images[f.c.text("NeedleImageFileName")]?.let { image ->
-                canvas.save();canvas.rotate((-Math.toDegrees(angle)).toFloat(),cx,cy);rectangle.set(cx-f.w*.025f,cy-thickness,cx+rx*.9f,cy+thickness);paint.color=Color.WHITE;canvas.drawBitmap(image,null,rectangle,paint);canvas.restore()
-            }
+        paint.style=Paint.Style.FILL;paint.color=if(f.reading.value==null)palette?.muted ?: Color.DKGRAY else needle;canvas.drawPath(path,paint)
+        images[f.c.text("NeedleImageFileName")]?.let { image ->
+            canvas.save()
+            canvas.rotate((-Math.toDegrees(angle)).toFloat(), cx, cy)
+            rectangle.set(cx-f.w*.025f, cy-thickness, cx+rx*.9f, cy+thickness)
+            paint.color = Color.WHITE
+            paint.colorFilter = needleTint
+            if (needleTint != null && f.reading.value == null) paint.alpha = 100
+            canvas.drawBitmap(image, null, rectangle, paint)
+            paint.colorFilter = null
+            paint.alpha = 255
+            canvas.restore()
         }
         val titleY=if(face<=180)f.h*.40f else f.h*.66f
         text(canvas,f,f.c.text("Title"),cx,titleY,f.h*.075f,f.w*.65f,ink)
-        if(f.c.flag("DisplayValueVisible",true))text(canvas,f,f.valueText()+f.reading.units,cx,titleY+(if(face<=180)-f.h*.115f else f.h*.115f),f.h*.10f,f.w*.5f,ink)
+        if (f.c.flag("DisplayValueVisible", true)) {
+            val readingInk = palette?.let {
+                if (f.reading.value == null) it.muted else f.valueColor(f.reading.value, it.accent)
+            } ?: ink
+            text(canvas,f,f.valueText()+f.reading.units,cx,titleY+(if(face<=180)-f.h*.115f else f.h*.115f),f.h*.10f,f.w*.5f,readingInk)
+        }
         text(canvas,f,if(step>=1000)"X1000" else f.reading.units,cx,if(face<=180)f.h*.18f else titleY+f.h*.21f,f.h*.065f,f.w*.5f,ink)
     }
     private fun control(q:Double):Pair<Double,Double> = when { q>3 -> q-3 to 0.0; q>2 -> 0.0 to 3-q; q>1 -> 2-q to 1.0; else -> 1.0 to q }
@@ -360,13 +422,22 @@ class DashView(
         paint.style=Paint.Style.FILL;paint.color=f.color("BackColor",Color.DKGRAY);canvas.drawPath(path,paint)
         canvas.save();canvas.clipPath(path)
         val segment=max(7.0,w/54)
+        val instrumentColor = needleColor ?: f.color("NeedleColor", Color.WHITE)
         var x=0.0
         while(x<w) {
             val value=f.minimum+(f.maximum-f.minimum)*x/w
-            val color=f.valueColor(value,f.color("NeedleColor",Color.WHITE))
+            val color=f.valueColor(value,instrumentColor)
             val active=f.reading.value!=null && x<=w*f.fraction.coerceIn(0.0,1.0)
-            Color.colorToHSV(color,hsv);if(!active)hsv[2]*=.22f
-            rect(canvas,x.toFloat(),0f,max(1.0,segment-2).toFloat(),f.h,Color.HSVToColor(Color.alpha(color),hsv));x+=segment
+            val segmentColor = when {
+                active -> color
+                palette != null -> ColorUtils.blendARGB(palette.raised, color, .22f)
+                else -> {
+                    Color.colorToHSV(color, hsv)
+                    hsv[2] *= .22f
+                    Color.HSVToColor(Color.alpha(color), hsv)
+                }
+            }
+            rect(canvas,x.toFloat(),0f,max(1.0,segment-2).toFloat(),f.h,segmentColor);x+=segment
         }
         if(f.c.flag("ShowHistory",false) && f.reading.value!=null && f.state.peak.isFinite()) {
             val peakX=(DashGeometry.fraction(f.state.peak,f.minimum,f.maximum,true)*w).toFloat()

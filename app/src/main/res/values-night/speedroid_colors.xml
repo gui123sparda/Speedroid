@@ -5,7 +5,40 @@
     <color name="speedroid_text">#FFFFFF</color>
     <color name="speedroid_muted">#ADBFCF</color>
     <color name="speedroid_accent">#6AE8C9</color>
+    <color name="speedroid_secondary">#89BDFF</color>
     <color name="speedroid_warning">#FFC770</color>
     <color name="speedroid_border">#2B3D4C</color>
     <color name="speedroid_error">#FF8888</color>
+
+    <color name="speedroid_blue_background">#091523</color>
+    <color name="speedroid_blue_panel">#11243A</color>
+    <color name="speedroid_blue_raised">#1B3451</color>
+    <color name="speedroid_blue_accent">#88C4FF</color>
+    <color name="speedroid_blue_secondary">#FFC06F</color>
+    <color name="speedroid_blue_muted">#ADC6DF</color>
+    <color name="speedroid_blue_border">#344F6B</color>
+
+    <color name="speedroid_violet_background">#170F23</color>
+    <color name="speedroid_violet_panel">#241832</color>
+    <color name="speedroid_violet_raised">#372449</color>
+    <color name="speedroid_violet_accent">#D8A8FF</color>
+    <color name="speedroid_violet_secondary">#FF99CF</color>
+    <color name="speedroid_violet_muted">#CAB7D7</color>
+    <color name="speedroid_violet_border">#543D65</color>
+
+    <color name="speedroid_amber_background">#1B110A</color>
+    <color name="speedroid_amber_panel">#2A1B10</color>
+    <color name="speedroid_amber_raised">#392719</color>
+    <color name="speedroid_amber_accent">#FFB854</color>
+    <color name="speedroid_amber_secondary">#8DC5FF</color>
+    <color name="speedroid_amber_muted">#D9BB95</color>
+    <color name="speedroid_amber_border">#65482D</color>
+
+    <color name="speedroid_cyberpunk_background">#12111C</color>
+    <color name="speedroid_cyberpunk_panel">#1E192B</color>
+    <color name="speedroid_cyberpunk_raised">#2B2438</color>
+    <color name="speedroid_cyberpunk_accent">#F8EC51</color>
+    <color name="speedroid_cyberpunk_muted">#C6BBD7</color>
+    <color name="speedroid_cyberpunk_border">#51415F</color>
+    <color name="speedroid_cyberpunk_secondary">#A1B2FF</color>
 </resources>
