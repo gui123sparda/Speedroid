@@ -8,10 +8,9 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
-import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.hardware.usb.UsbManager
 import android.net.Uri
@@ -20,11 +19,15 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.*
+import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.coordinatorlayout.widget.CoordinatorLayout
+import androidx.appcompat.widget.Toolbar
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
@@ -39,6 +42,21 @@ import com.example.tunerstudioandroid.vss.GpsVssBridge
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModelProvider
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.textfield.TextInputLayout
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.navigation.NavigationBarView
+import com.google.android.material.navigationrail.NavigationRailView
+import com.google.android.material.tabs.TabLayout
+import com.example.tunerstudioandroid.ui.SpeedroidDesign
+import com.example.tunerstudioandroid.ui.StatusChip
+import com.example.tunerstudioandroid.ui.TuningJournal
+import com.example.tunerstudioandroid.ui.LiveStrip
+import com.example.tunerstudioandroid.ui.PendingChangesSheet
+import com.example.tunerstudioandroid.ui.BurnSheet
+import com.example.tunerstudioandroid.ui.ReadEcuSheet
+import com.example.tunerstudioandroid.ui.MapGridView
+import com.example.tunerstudioandroid.ui.MapPalette
+import com.example.tunerstudioandroid.ui.CellEditorSheet
 import com.hoho.android.usbserial.driver.CdcAcmSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
@@ -55,8 +73,13 @@ class MainActivity : AppCompatActivity() {
     private val session get() = model.session
     private lateinit var phone: PhoneSensors
     private lateinit var root: LinearLayout
+    private lateinit var snackbarHost: CoordinatorLayout
+    private var pendingBar: LinearLayout? = null
+    private var pendingSummary: TextView? = null
+    private var burnSheet: BurnSheet? = null
+    private var readEcuSheet: ReadEcuSheet? = null
     private lateinit var content: LinearLayout
-    private lateinit var status: TextView
+    private lateinit var status: StatusChip
     private lateinit var detail: TextView
     private val handler = Handler(Looper.getMainLooper())
     private var tab = "Painel"
@@ -71,6 +94,8 @@ class MainActivity : AppCompatActivity() {
     private var mapPosition: MapViewport.Position? = null
     private val wide get() = resources.configuration.screenWidthDp >= 600 ||
         resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // A phone in landscape does not have enough vertical room for six rail items.
+    private val useNavigationRail get() = wide && resources.configuration.screenHeightDp >= 600
     private var gauge: GaugeView? = null
     private var dashView: PanelSurface? = null
     private var fullDashView: PanelSurface? = null
@@ -89,6 +114,7 @@ class MainActivity : AppCompatActivity() {
     private var speedText: TextView? = null
     private var sensorText: TextView? = null
     private val readouts = linkedMapOf<String, TextView>()
+    private val liveStrips = mutableListOf<LiveStrip>()
     private var pendingUsb: Bundle? = null
     private var usbOptionsDialog: AlertDialog? = null
     private var usbPermissionDenied = false
@@ -181,6 +207,13 @@ class MainActivity : AppCompatActivity() {
         mapQuery = savedInstanceState?.getString("mapQuery").orEmpty()
         settingsQuery = savedInstanceState?.getString("settingsQuery").orEmpty()
         pendingDocument = savedInstanceState?.getInt("document") ?: 0
+        if (savedInstanceState?.containsKey("mapFocusZ") == true) {
+            session.focusCell = MapGridView.CellKey(
+                savedInstanceState.getString("mapFocusZ").orEmpty(),
+                savedInstanceState.getInt("mapFocusRow"),
+                savedInstanceState.getInt("mapFocusColumn")
+            )
+        }
         pendingUsb = savedInstanceState?.getBundle("pendingUsb")
         usbPermissionDenied = savedInstanceState?.getBoolean("usbPermissionDenied") == true
         layout = getPreferences(MODE_PRIVATE).getString("layout", "Verde")!!.let { when(it) { "Rally"->"Verde";"Escort"->"Azul";"Mondeo"->"Âmbar";else->it } }
@@ -188,7 +221,9 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(bg)
             keepScreenOn = appPreferences.getBoolean("keep_screen_on", false)
         }
-        setContentView(root)
+        snackbarHost = SpeedroidDesign.snackbarHost(this, root)
+        snackbarHost.setBackgroundColor(bg)
+        setContentView(snackbarHost)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom); insets
@@ -210,7 +245,12 @@ class MainActivity : AppCompatActivity() {
         session.listener = {
             if (!isFinishing && !isDestroyed) {
                 detail.text = connectionDetail()
-                if (session.error != null && session.error != lastError) { lastError = session.error; toast(session.error!!) }
+                if (session.error != null && session.error != lastError) {
+                    lastError = session.error
+                    SpeedroidDesign.showSnackbar(snackbarHost, session.error!!)
+                }
+                burnSheet?.refresh()
+                readEcuSheet?.refresh()
                 updateReadings()
             }
         }
@@ -246,6 +286,11 @@ class MainActivity : AppCompatActivity() {
         outState.putString("mapQuery", mapQuery)
         outState.putString("settingsQuery", settingsQuery)
         outState.putString("mapId", mapId)
+        session.focusCell?.let {
+            outState.putString("mapFocusZ", it.zBins)
+            outState.putInt("mapFocusRow", it.row)
+            outState.putInt("mapFocusColumn", it.column)
+        }
         mapViewport?.position()?.let {
             outState.putInt("mapX", it.x)
             outState.putInt("mapY", it.y)
@@ -256,47 +301,36 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
     }
 
-    private fun dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
+    private fun dp(n: Int) = SpeedroidDesign.dp(this, n)
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-    private fun text(value: String, size: Float = 15f, color: Int = primaryTextColor) = TextView(this).apply {
-        text = value; textSize = size; setTextColor(color); setPadding(dp(4), dp(6), dp(4), dp(6))
-    }
+    private fun text(value: String, size: Float = 15f, color: Int = primaryTextColor) =
+        SpeedroidDesign.text(this, value, size, color)
     private fun title(value: String) = section(value, content, 27f)
     private fun section(value: String, parent: LinearLayout, size: Float = 17f) {
-        parent.addView(text(value, size).apply {
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            ViewCompat.setAccessibilityHeading(this, true)
-            setPadding(0, dp(10), 0, dp(6))
-        })
+        parent.addView(SpeedroidDesign.section(this, value, size, primaryTextColor))
     }
     private fun note(value: String) { content.addView(text(value,14f,muted)) }
-    private fun shape(color: Int, stroke: Boolean = false, radius: Int = 14) = GradientDrawable().apply {
-        setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke) setStroke(dp(1), borderColor)
-    }
-    private fun interactive(color: Int, border: Boolean = false, radius: Int = 14) = RippleDrawable(
-        ColorStateList.valueOf(ColorUtils.setAlphaComponent(primaryTextColor, 36)), shape(color, border, radius), shape(Color.WHITE, radius = radius)
-    )
-    private fun card(parent: LinearLayout = content) = column().apply {
-        background = shape(panel, true); setPadding(dp(12),dp(10),dp(12),dp(10))
-        parent.addView(this, LinearLayout.LayoutParams(-1,-2).apply { setMargins(0,dp(6),0,dp(6)) })
-    }
+    private fun shape(color: Int, stroke: Boolean = false, radius: Int = SpeedroidDesign.Radius.CARD) =
+        SpeedroidDesign.shape(this, color, borderColor.takeIf { stroke }, radius)
+    private fun interactive(color: Int, border: Boolean = false, radius: Int = SpeedroidDesign.Radius.CARD) =
+        SpeedroidDesign.ripple(this, appPalette, color, border, radius)
+    private fun card(parent: LinearLayout = content) =
+        SpeedroidDesign.card(this, parent, appPalette)
     private fun button(
         label: String,
         parent: LinearLayout = content,
         emphasized: Boolean = false,
         action: () -> Unit
     ): Button {
-        return Button(this).apply {
-            text = label
-            isAllCaps = false
-            textSize = 14f
-            setTextColor(if (emphasized) bg else accent)
-            background = if (emphasized) interactive(secondaryAccent) else interactive(raised, true)
-            minHeight = dp(48)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setOnClickListener { if (!session.busy) action() else toast("Aguarde a operação atual") }
-            parent.addView(this, LinearLayout.LayoutParams(-1,-2).apply { setMargins(0,dp(3),0,dp(3)) })
+        val style = if (emphasized) SpeedroidDesign.ButtonStyle.FILLED else SpeedroidDesign.ButtonStyle.TONAL
+        return SpeedroidDesign.button(this, label, appPalette, style) {
+            if (!session.busy) action() else toast("Aguarde a operação atual")
+        }.also { button ->
+            if (emphasized) button.setTextColor(bg)
+            parent.addView(button, LinearLayout.LayoutParams(-1,-2).apply {
+                setMargins(0, dp(SpeedroidDesign.Space.TINY + 1), 0, dp(SpeedroidDesign.Space.TINY + 1))
+            })
         }
     }
     private fun panes(parent: LinearLayout = content): Pair<LinearLayout, LinearLayout> {
@@ -331,20 +365,21 @@ class MainActivity : AppCompatActivity() {
         renderedTab?.let { pageOffsets[it] = pageScroll?.scrollY ?: 0 }
         renderedTab = tab
         root.removeAllViews()
+        liveStrips.clear()
         readouts.clear(); gauge = null; dashView = null; vssStatusText = null; speedText = null; sensorText = null
 
-        val heading = row().apply { setPadding(dp(16), dp(4), dp(16), 0) }
-        heading.addView(text(getString(R.string.app_name), 19f, secondaryAccent).apply {
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        status = text("", 12f, accent).apply {
-            background = shape(raised)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            typeface = Typeface.DEFAULT_BOLD
-            maxLines = 2
+        val toolbar = MaterialToolbar(this).apply {
+            title = getString(R.string.app_name)
+            subtitle = session.ini.signature
+            setTitleTextColor(secondaryAccent)
+            setSubtitleTextColor(muted)
+            setBackgroundColor(bg)
+            elevation = 0f
+            minimumHeight = dp(64)
+            status = StatusChip(this@MainActivity)
+            addView(status, Toolbar.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL))
         }
-        heading.addView(status)
-        root.addView(heading)
+        root.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
         detail = text(connectionDetail(), 12f, muted).apply {
             setPadding(dp(16), 0, dp(16), dp(8))
             maxLines = 2
@@ -356,32 +391,8 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.TOP
             root.addView(this, LinearLayout.LayoutParams(-1, 0, 1f))
         } else root
-        val navigation = if (wide) column() else row()
-        navigation.setBackgroundColor(panel)
-        navigation.setPadding(dp(4), dp(4), dp(4), dp(4))
-        listOf("Painel", "Ajustes", "Mapas", "Logs", "Conexão", "Configurações").forEach { name ->
-            val selected = tab == name
-            val item = Button(this).apply {
-                text = if (!wide && name == "Configurações") "Config." else name
-                contentDescription = name
-                isAllCaps = false
-                textSize = 12f
-                setTextColor(if (selected) bg else muted)
-                background = interactive(if (selected) accent else panel)
-                isSelected = selected
-                minWidth = 0
-                minimumWidth = 0
-                minHeight = dp(48)
-                setPadding(dp(2), dp(4), dp(2), dp(4))
-                setOnClickListener { if (tab != name) { tab = name; render() } }
-            }
-            navigation.addView(item, (if (wide) LinearLayout.LayoutParams(-1, -2)
-                else LinearLayout.LayoutParams(0, -2, 1f)).apply { setMargins(dp(1), dp(2), dp(1), dp(2)) })
-        }
-        if (wide) workspace.addView(ScrollView(this).apply {
-            isFillViewport = true
-            addView(navigation)
-        }, LinearLayout.LayoutParams(dp(104), -1))
+        val navigation = navigationView()
+        if (useNavigationRail) workspace.addView(navigation, LinearLayout.LayoutParams(dp(96), -1))
 
         val gutter = if (wide) 24 else 16
         content = column().apply { setPadding(dp(gutter), dp(4), dp(gutter), dp(24)) }
@@ -389,7 +400,6 @@ class MainActivity : AppCompatActivity() {
         pageScroll = scroll
         workspace.addView(scroll, if (wide) LinearLayout.LayoutParams(0, -1, 1f)
             else LinearLayout.LayoutParams(-1, 0, 1f))
-        if (!wide) root.addView(navigation)
         pageOffsets[tab]?.let { offset -> scroll.post { scroll.scrollTo(0, offset) } }
         when(tab) {
             "Painel" -> dashboard()
@@ -399,7 +409,159 @@ class MainActivity : AppCompatActivity() {
             "Conexão" -> connections()
             "Configurações" -> appSettings()
         }
+        pendingBar = createPendingBar()
+        root.addView(pendingBar)
+        if (!useNavigationRail) root.addView(navigation, LinearLayout.LayoutParams(-1, -2))
         updateReadings()
+    }
+
+    private fun createPendingBar(): LinearLayout {
+        val bar = row().apply {
+            setBackgroundColor(panel)
+            setPadding(dp(SpeedroidDesign.Space.MEDIUM), dp(SpeedroidDesign.Space.SMALL), dp(SpeedroidDesign.Space.MEDIUM), dp(SpeedroidDesign.Space.SMALL))
+        }
+        pendingSummary = text("", 13f, primaryTextColor)
+        bar.addView(pendingSummary, LinearLayout.LayoutParams(0, -2, 1f))
+        val review = SpeedroidDesign.button(this, "Revisar", appPalette, SpeedroidDesign.ButtonStyle.TEXT) {
+            PendingChangesSheet(this, session, appPalette, onOpenLocation = { location ->
+                val table = session.ini.tables.values.firstOrNull {
+                    it.zBins == location.zBins &&
+                        (it.id == location.table || it.title == location.table)
+                }
+                if (table == null) {
+                    toast("A tabela desta alteração não está disponível no INI atual")
+                } else {
+                    session.focusCell = MapGridView.CellKey(
+                        location.zBins!!, location.row!!, location.column!!
+                    )
+                    tab = "Mapas"
+                    render()
+                    tableEditor(table)
+                }
+            }) {
+                render()
+                updateReadings()
+            }.show()
+        }
+        bar.addView(review, LinearLayout.LayoutParams(-2, -2))
+        val burn = SpeedroidDesign.button(this, "Gravar", appPalette, SpeedroidDesign.ButtonStyle.OUTLINE) {
+            showBurnSheet()
+        }
+        burn.contentDescription = "Revisar e gravar as alterações pendentes na ECU"
+        bar.addView(burn, LinearLayout.LayoutParams(-2, -2))
+        return bar
+    }
+
+    private fun showBurnSheet() {
+        val sheet = BurnSheet(this, session, appPalette) { onVerified ->
+            session.runOperation(
+                { session.transport.burnDirty() },
+                {
+                    session.clearTuningJournal()
+                    burnSheet = null
+                    render()
+                    session.runOperation({ session.saveSession() })
+                    onVerified()
+                },
+                { session.discardVerifiedTuningPages() }
+            )
+        }
+        burnSheet = sheet
+        sheet.show()
+    }
+
+    private fun showReadEcuSheet() {
+        val sheet = ReadEcuSheet(
+            this,
+            session,
+            appPalette,
+            onSaveCopy = { createDocument(EXPORT_MSQ, "application/xml", "speedroid-antes-da-leitura.msq") },
+            onRead = { onSuccess ->
+                session.runOperation({ session.transport.downloadPages() }, {
+                    session.clearTuningJournal()
+                    readEcuSheet = null
+                    render()
+                    session.runOperation({ session.saveSession() })
+                    onSuccess()
+                })
+            }
+        )
+        readEcuSheet = sheet
+        sheet.show()
+    }
+
+    private fun navigationDestinations() = listOf(
+        "Painel" to R.drawable.ic_nav_panel,
+        "Ajustes" to R.drawable.ic_nav_adjustments,
+        "Mapas" to R.drawable.ic_nav_maps,
+        "Logs" to R.drawable.ic_nav_logs,
+        "Conexão" to R.drawable.ic_nav_connection,
+        "Configurações" to R.drawable.ic_nav_settings
+    )
+
+    private fun navigationView(): View {
+        val destinations = navigationDestinations()
+        val iconAndTextColors = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()),
+            intArrayOf(accent, muted)
+        )
+        if (useNavigationRail) {
+            return NavigationRailView(this).apply {
+                menu.clear()
+                destinations.forEachIndexed { index, (label, icon) ->
+                    menu.add(Menu.NONE, index + 1, index, label)
+                        .setIcon(icon)
+                        .setContentDescription(label)
+                }
+                labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
+                itemIconTintList = iconAndTextColors
+                itemTextColor = iconAndTextColors
+                selectedItemId = (destinations.indexOfFirst { it.first == tab } + 1).coerceAtLeast(1)
+                setOnItemSelectedListener { item ->
+                    val selected = destinations.getOrNull(item.itemId - 1)?.first
+                    if (selected != null && selected != tab) {
+                        tab = selected
+                        handler.post { if (!isFinishing && !isDestroyed) render() }
+                    }
+                    true
+                }
+            }
+        }
+
+        return TabLayout(this).apply {
+            // Keep all six destinations visible and directly tappable on phone widths.
+            tabMode = TabLayout.MODE_FIXED
+            tabGravity = TabLayout.GRAVITY_FILL
+            setBackgroundColor(panel)
+            setTabTextColors(muted, accent)
+            setTabIconTint(iconAndTextColors)
+            destinations.forEach { (label, icon) ->
+                addTab(newTab()
+                    .setText(label)
+                    .setIcon(AppCompatResources.getDrawable(this@MainActivity, icon))
+                    .setContentDescription(label), label == tab)
+            }
+            addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+                override fun onTabSelected(selected: TabLayout.Tab) {
+                    val destination = selected.contentDescription?.toString() ?: selected.text?.toString()
+                    if (!destination.isNullOrBlank() && destination != tab) {
+                        tab = destination
+                        handler.post { if (!isFinishing && !isDestroyed) render() }
+                    }
+                }
+                override fun onTabUnselected(selected: TabLayout.Tab) = Unit
+                override fun onTabReselected(selected: TabLayout.Tab) = Unit
+            })
+        }
+    }
+
+    private fun addLiveStrip(parent: LinearLayout): LiveStrip {
+        val strip = LiveStrip(this, session, appPalette)
+        liveStrips += strip
+        parent.addView(strip, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(0, dp(SpeedroidDesign.Space.SMALL), 0, dp(SpeedroidDesign.Space.MEDIUM))
+        })
+        return strip
     }
     private fun newDashView(entry: DashboardStore.Entry, fullscreen: Boolean = false): PanelSurface {
         val history=session.dashHistories.getOrPut(entry.id) { DashHistory() }
@@ -581,7 +743,7 @@ class MainActivity : AppCompatActivity() {
                     toast("GPS selecionado. A ECU precisa da extensão GPS VSS e do modo CAN/Serial/Analog gravado.")
                 } else {
                     session.selectGpsVss(false)
-                    session.ecu.set("vssMode",session.ecu.actualOptionIndex(constant,index).toDouble())
+                    session.editConstant(constant, 0, session.ecu.actualOptionIndex(constant,index).toDouble(), "VSS Mode")
                 }
                 after()
             }
@@ -651,20 +813,12 @@ class MainActivity : AppCompatActivity() {
     private fun fmt(value: Double) = String.format(Locale.getDefault(),"%.1f",value)
     private fun updateReadings() {
         if (!::status.isInitialized) return
-        val state = when {
-            session.busy -> "AGUARDE"
-            session.transport.isSimulator -> "DEMONSTRAÇÃO"
-            session.fresh -> "CONECTADO"
-            session.transport.isConnected -> "SEM TELEMETRIA"
-            else -> "OFFLINE"
-        }
-        if (status.text.toString() != state) status.text = state
-        val statusColor = when (state) {
-            "AGUARDE", "SEM TELEMETRIA" -> warning
-            "CONECTADO", "DEMONSTRAÇÃO" -> secondaryAccent
-            else -> muted
-        }
-        if (status.currentTextColor != statusColor) status.setTextColor(statusColor)
+        val dirtyPageCount = session.ecu.dirtyPages().count { it >= 0 }
+        pendingBar?.visibility = if (dirtyPageCount > 0) View.VISIBLE else View.GONE
+        pendingSummary?.text = "$dirtyPageCount página(s) pendente(s)"
+        val connectionState = status.render(session, appPalette)
+        val state = connectionState.panelLabel
+        val statusColor = status.currentTextColor
         val connection = (if (session.ecu.isDirty) "Alterações pendentes · " else "") + connectionDetail()
         if (detail.text.toString() != connection) detail.text = connection
         val vss = vssStatus()
@@ -679,6 +833,8 @@ class MainActivity : AppCompatActivity() {
         vssStatusText?.text=vss
         gauge?.value=session.channel("rpm")
         val now=SystemClock.elapsedRealtime()
+        liveStrips.forEach { it.refresh(now) }
+        readEcuSheet?.refresh()
         val speed=phone.speed.reading(now)
         speedText?.text=speed?.let { "${fmt(it.kmh)} km/h" } ?: "— km/h"
         sensorText?.text="${speed?.source ?: phone.gpsStatus}\n${phone.acceleration?.let { "${fmt(it)} m/s²" } ?: if(phone.hasAccelerometer) "Aguardando acelerômetro" else "Aceleração indisponível"}"
@@ -712,22 +868,8 @@ class MainActivity : AppCompatActivity() {
         val ecuActions = card(tools)
         section("Memória da ECU", ecuActions)
         ecuActions.addView(text("Edite na cópia local. Grave na ECU para transmitir e verificar as páginas alteradas.", 13f, muted))
-        button("Gravar na ECU", ecuActions) {
-            if(!session.transport.isConnected) toast("Conecte uma ECU ou inicie a demonstração")
-            else if(session.gpsVssEnabled && session.gpsVssStatus==GpsVssBridge.Status.UNSUPPORTED) toast("Instale a extensão GPS VSS na ECU ou escolha uma fonte VSS nativa antes de gravar.")
-            else confirm("Gravar ${session.ecu.dirtyPages().size} página(s)?", "As alterações locais serão transmitidas, verificadas e gravadas na memória da ECU.") {
-                session.runOperation({ session.transport.burnDirty(); session.saveSession() })
-            }
-        }
-        button("Ler novamente da ECU", ecuActions) {
-            if (!session.transport.isConnected) {
-                toast("Conecte uma ECU ou inicie a demonstração")
-                return@button
-            }
-            confirm("Ler páginas da ECU", "Esta leitura substituirá os ajustes locais pelas páginas da ECU conectada.") {
-                session.runOperation({ session.transport.downloadPages(); session.saveSession() }, { render() })
-            }
-        }
+        button("Gravar na ECU", ecuActions) { showBurnSheet() }
+        button("Ler novamente da ECU", ecuActions) { showReadEcuSheet() }
         val fileRow=card(tools)
         section("Ferramentas de ajuste", fileRow)
         button("VSS Mode e GPS",fileRow) { editVss {} }
@@ -735,7 +877,10 @@ class MainActivity : AppCompatActivity() {
         button("Calculadora de combustível requerido",fileRow) { requiredFuel() }
         section("Parâmetros", parameters)
         val search = searchField("Buscar parâmetro ou diálogo", settingsQuery)
-        parameters.addView(search)
+        parameters.addView(search, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(0, dp(SpeedroidDesign.Space.MEDIUM), 0, dp(SpeedroidDesign.Space.MEDIUM))
+        })
+        val searchInput = search.editText!!
         val list=column(); parameters.addView(list)
         fun populate(query:String) {
             settingsQuery = query
@@ -747,11 +892,11 @@ class MainActivity : AppCompatActivity() {
             }
             dialogs.forEach { d -> button(d.title.ifBlank { d.name },list) { showIniDialog(d.name) } }
             if(query.isNotBlank()) session.ini.constants.values.filter { !it.isArray && it.name.contains(query,true) }.forEach { c ->
-                button("${c.name} · ${session.ecu.display(c.name)} ${session.ecu.units(c)}",list) { edit(c,0) { populate(search.text.toString()) } }
+                button("${c.name} · ${session.ecu.display(c.name)} ${session.ecu.units(c)}",list) { edit(c,0) { populate(searchInput.text.toString()) } }
             }
             if (list.childCount == 0) list.addView(text("Nenhum parâmetro encontrado.", 14f, muted))
         }
-        search.addTextChangedListener(object:TextWatcher {
+        searchInput.addTextChangedListener(object:TextWatcher {
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) { }
             override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { populate(s.toString()) }
             override fun afterTextChanged(s:Editable?) { }
@@ -803,13 +948,22 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle(session.ini.dialogs[id]?.title ?: id)
             .setView(ScrollView(this).apply { addView(body) }).setPositiveButton("Fechar",null).show()
     }
-    private fun edit(c: IniModel.Constant, index: Int, coordinates: String? = null, after: () -> Unit) {
+    private fun edit(
+        c: IniModel.Constant,
+        index: Int,
+        coordinates: String? = null,
+        location: TuningJournal.Location? = null,
+        after: () -> Unit
+    ) {
         if(session.busy) { toast("Aguarde a operação atual"); return }
         if(c.name=="vssMode") { editVss(after);return }
         if(c.isBits && c.options.isNotEmpty()) {
             val options=session.ecu.visibleOptions(c)
             AlertDialog.Builder(this).setTitle(c.name).setSingleChoiceItems(options.toTypedArray(),session.ecu.visibleOptionIndex(c,session.ecu.get(c,index))) { dialog,selected ->
-                if(!session.busy) { session.ecu.set(c.name,session.ecu.actualOptionIndex(c,selected).toDouble()); after() }
+                if(!session.busy) {
+                    session.editConstant(c, index, session.ecu.actualOptionIndex(c,selected).toDouble(), c.name, location)
+                    after()
+                }
                 dialog.dismiss()
             }.setNegativeButton("Cancelar",null).show(); return
         }
@@ -828,20 +982,16 @@ class MainActivity : AppCompatActivity() {
                 val value=input.text.toString().replace(',','.').toDoubleOrNull()
                 if(value==null || !value.isFinite() || (high>low && value !in low..high)) input.error="Informe um valor dentro da faixa"
                 else if(session.busy) input.error="Aguarde a operação atual"
-                else { session.ecu.set(c.name,index,value); after(); dialog.dismiss() }
+                else {
+                    session.editConstant(c, index, value, coordinates ?: c.name, location)
+                    after()
+                    dialog.dismiss()
+                }
             }
         }; dialog.show()
     }
-    private fun searchField(label: String, query: String) = EditText(this).apply {
-        hint = label
-        setSingleLine()
-        setTextColor(primaryTextColor)
-        setHintTextColor(muted)
-        minHeight = dp(52)
-        background = shape(panel, true)
-        setPadding(dp(12), dp(8), dp(12), dp(8))
-        setText(query)
-    }
+    private fun searchField(label: String, query: String): TextInputLayout =
+        SpeedroidDesign.searchField(this, label, query, appPalette)
 
     private enum class MapGroup(val label: String) {
         FUEL("Combustível e mistura"), IGNITION("Ignição"), BOOST("Pressão de turbo"), OTHER("Outras tabelas")
@@ -860,8 +1010,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun maps() {
         title("Mapas e curvas")
+        addLiveStrip(content)
         val search = searchField("Buscar mapa ou curva", mapQuery)
-        content.addView(search)
+        content.addView(search, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(0, dp(SpeedroidDesign.Space.MEDIUM), 0, dp(SpeedroidDesign.Space.MEDIUM))
+        })
+        val searchInput = search.editText!!
         val results = column().also { content.addView(it) }
         val tables = session.ini.tables.values.distinctBy { it.zBins }
         fun populate(query: String) {
@@ -890,7 +1044,7 @@ class MainActivity : AppCompatActivity() {
                 foundCurves.forEach { curve -> button(curve.title.ifBlank { curve.id }, curveList) { curveEditor(curve) } }
             }
         }
-        search.addTextChangedListener(object : TextWatcher {
+        searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = populate(s.toString())
             override fun afterTextChanged(s: Editable?) = Unit
@@ -922,6 +1076,7 @@ class MainActivity : AppCompatActivity() {
         })
         frame.addView(heading)
         frame.addView(text(help, 13f, muted))
+        val editorLiveStrip = addLiveStrip(frame)
         legend?.let { frame.addView(it) }
         val viewport = MapViewport(this)
         frame.keepScreenOn = root.keepScreenOn
@@ -938,6 +1093,7 @@ class MainActivity : AppCompatActivity() {
         mapDialog = dialog
         mapViewport = viewport
         dialog.setOnDismissListener {
+            liveStrips.remove(editorLiveStrip)
             mapDialog = null
             mapId = null
             mapViewport = null
@@ -971,22 +1127,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun mapValueColor(ratio: Double): Int = ColorUtils.blendARGB(
-        panel, if (ratio < .5) secondaryAccent else accent, (abs(ratio - .5) * 1.7).toFloat()
-    )
-
-    private fun mapScale() = row().apply {
-        addView(text("Menor", 13f, secondaryAccent))
+    private fun mapScale(name: String) = column().apply {
         addView(View(this@MainActivity).apply {
+            val mid = MapPalette.color(.5, 0.0, 1.0, name, appPalette)
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(mapValueColor(0.0), mapValueColor(.5), mapValueColor(1.0))
+                intArrayOf(
+                    MapPalette.color(0.0, 0.0, 1.0, name, appPalette),
+                    mid,
+                    MapPalette.color(1.0, 0.0, 1.0, name, appPalette)
+                )
             ).apply { cornerRadius = dp(4).toFloat() }
-        }, LinearLayout.LayoutParams(0, dp(10), 1f).apply {
-            marginStart = dp(6)
-            marginEnd = dp(6)
+        }, LinearLayout.LayoutParams(-1, dp(10)))
+        addView(text("", 12f, muted).apply {
+            tag = "mapScaleLegend"
+            gravity = Gravity.CENTER
         })
-        addView(text("Maior", 13f, accent))
     }
 
     private fun tableEditor(table: IniModel.Table) {
@@ -996,7 +1152,8 @@ class MainActivity : AppCompatActivity() {
         val units = session.ecu.units(c)
         val help = "${table.yLabel} ↑  ·  ${table.xLabel} →" +
             (if (units.isBlank()) "" else "  ·  $units") + "\nDeslize pela grade. Toque em um valor para editar."
-        fittedMap("table:${table.id}", table.title.ifBlank { table.id }, help, mapScale()) { viewport ->
+        val scale = mapScale(c.name)
+        fittedMap("table:${table.id}", table.title.ifBlank { table.id }, help, scale) { viewport ->
             fun populate() {
                 val position = viewport.position()
                 val xs = session.ecu.array(table.xBins)
@@ -1007,6 +1164,8 @@ class MainActivity : AppCompatActivity() {
                 val values = rows.flatMap { y -> cols.map { x -> session.ecu.get(c, y * c.cols() + x) } }.filter { it.isFinite() }
                 val lo = values.minOrNull() ?: 0.0
                 val span = (values.maxOrNull() ?: lo) - lo
+                scale.findViewWithTag<TextView>("mapScaleLegend")?.text =
+                    MapPalette.legend(lo, values.maxOrNull() ?: lo, units)
 
                 fun header(axis: IniModel.Constant?, name: String, index: Int, value: Double, color: Int): TextView {
                     val label = axisLabel(axis, value)
@@ -1015,18 +1174,28 @@ class MainActivity : AppCompatActivity() {
                     })
                 }
 
-                viewport.table(
-                    mapCell("Y / X", muted, "Eixos ${table.yLabel} e ${table.xLabel}", raised),
-                    cols.map { x -> header(xAxis, table.xBins, x, xs.getOrElse(x) { x.toDouble() }, secondaryAccent) },
-                    rows.map { y -> header(yAxis, table.yBins, y, ys.getOrElse(y) { y.toDouble() }, accent) },
-                    rows.map { y ->
-                        cols.map { x ->
+                var mapGridRef: MapGridView? = null
+                val columnHeaders = cols.map { x ->
+                    header(xAxis, table.xBins, x, xs.getOrElse(x) { x.toDouble() }, secondaryAccent).apply {
+                        setOnLongClickListener {
+                            mapGridRef?.selectColumn(x)
+                            true
+                        }
+                    }
+                }
+                val rowHeaders = rows.map { y ->
+                    header(yAxis, table.yBins, y, ys.getOrElse(y) { y.toDouble() }, accent).apply {
+                        setOnLongClickListener {
+                            mapGridRef?.selectRow(y)
+                            true
+                        }
+                    }
+                }
+                val gridCells = rows.mapIndexed { displayRow, y ->
+                    cols.mapIndexed { displayColumn, x ->
                             val index = y * c.cols() + x
                             val value = session.ecu.get(c, index)
-                            val ratio = if (value.isFinite() && span.isFinite() && span > 0) {
-                                ((value - lo) / span).coerceIn(0.0, 1.0)
-                            } else .5
-                            val fill = mapValueColor(ratio)
+                            val fill = MapPalette.color(value, lo, lo + span, c.name, appPalette)
                             val ink = if (ColorUtils.calculateContrast(primaryTextColor, fill) >= 4.5) {
                                 primaryTextColor
                             } else if (ColorUtils.calculateContrast(Color.BLACK, fill) >
@@ -1036,12 +1205,69 @@ class MainActivity : AppCompatActivity() {
                             val yValue = ys.getOrElse(y) { y.toDouble() }
                             val label = session.ecu.format(c, value)
                             val coordinates = "${table.xLabel} ${axisLabel(xAxis, xValue)} · ${table.yLabel} ${axisLabel(yAxis, yValue)}"
-                            mapCell(label, ink, "${c.name}, ${table.xLabel} $xValue, ${table.yLabel} $yValue, valor $label", fill) {
-                                edit(c, index, coordinates) { populate() }
-                            }
+                            val location = TuningJournal.Location(
+                                table = table.title.ifBlank { table.id }, zBins = c.name,
+                                row = y, column = x,
+                                description = "linha ${y + 1}, coluna ${x + 1}"
+                            )
+                            MapGridView.Cell(
+                                key = MapGridView.CellKey(c.name, y, x),
+                                index = index,
+                                label = label,
+                                description = "${c.name}, ${table.xLabel} $xValue, ${table.yLabel} $yValue, valor $label${if (units.isBlank()) "" else " $units"}",
+                                fillColor = fill,
+                                textColor = ink,
+                                path = coordinates,
+                                location = location
+                            )
+                        }
+                }
+                val grid = MapGridView(
+                    this,
+                    c.name,
+                    gridCells,
+                    appPalette,
+                    initialSelection = session.mapSelections[table.id].orEmpty(),
+                    initialFocus = session.focusCell?.takeIf { it.zBins == c.name },
+                    onSelectionChanged = { session.mapSelections[table.id] = it },
+                    onFocusConsumed = { session.focusCell = null },
+                    onCellTap = { cell ->
+                        if (session.busy) toast("Aguarde a operação atual")
+                        else {
+                            val selected = session.mapSelections[table.id].orEmpty()
+                                .filter { it.zBins == c.name }
+                            val low = session.ecu.num(c.loRaw, Double.NaN).takeIf { it.isFinite() }
+                            val high = session.ecu.num(c.hiRaw, Double.NaN).takeIf { it.isFinite() }
+                            CellEditorSheet(
+                                context = this,
+                                palette = appPalette,
+                                title = cell.path,
+                                initialValue = session.ecu.get(c, cell.index),
+                                units = session.ecu.units(c),
+                                low = low,
+                                high = high,
+                                selectionSize = selected.size
+                            ) { value, applySelection ->
+                                val targets = if (applySelection && selected.size > 1) selected else listOf(cell.key)
+                                val indices = targets.map { it.row * c.cols() + it.column }
+                                val locations = targets.associate { key ->
+                                    val index = key.row * c.cols() + key.column
+                                    index to TuningJournal.Location(
+                                        table = table.title.ifBlank { table.id }, zBins = c.name,
+                                        row = key.row, column = key.column,
+                                        description = "linha ${key.row + 1}, coluna ${key.column + 1}"
+                                    )
+                                }
+                                session.editConstants(c, indices, value, cell.path, locations)
+                                populate()
+                            }.show()
                         }
                     }
-                )
+                ).also { mapGridRef = it }
+                val corner = mapCell("Y / X", muted, "Selecionar todas as células", raised).apply {
+                    setOnClickListener { grid.selectAll() }
+                }
+                viewport.tableGrid(corner, columnHeaders, rowHeaders, grid)
                 viewport.restore(position)
             }
             populate()
@@ -1113,7 +1339,23 @@ class MainActivity : AppCompatActivity() {
                 ReqFuelCalculator.calculate(displacementCc,true,values[1].toInt(),values[2],injectorFlowUnit.selectedItemPosition==0,values[3])
             }.onSuccess { output.text="${fmt(it)} ms" }.onFailure { output.text=it.message }
         }
-        AlertDialog.Builder(this).setTitle("Combustível requerido").setView(ScrollView(this).apply { addView(box) }).setPositiveButton("Fechar",null).show()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Combustível requerido")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Fechar", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.window?.setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            )
+            displacement.requestFocus()
+            displacement.post {
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                    .showSoftInput(displacement, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+        dialog.show()
     }
 
     private fun toggleRecording() {
@@ -1663,9 +1905,7 @@ class MainActivity : AppCompatActivity() {
                 val pc = session.ini.pcScalars.values + session.ini.pcBits.values
                 pc.forEach { candidate.set(it.name,session.ecu.get(it.name)) }
                 MsqIO.load(file.toPath(),candidate)
-                for(page in 1..session.ini.nPages) { session.ecu.replacePage(page,candidate.page(page)); session.ecu.markDirty(page-1) }
-                pc.forEach { session.ecu.set(it.name,candidate.get(it.name)) }
-                session.saveSession()
+                session.importTune(candidate)
             }, { toast("MSQ carregado localmente; gravação na ECU pendente"); render() })
             IMPORT_DASH -> {
                 var added:DashboardStore.Entry?=null

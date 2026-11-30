@@ -20,17 +20,36 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class StudioFlowTest {
     @get:Rule val activity = ActivityScenarioRule(MainActivity::class.java)
+    @Test fun navigationBarOpensEveryDestination() {
+        val destinations = listOf(
+            "Ajustes" to "Ajustes da ECU",
+            "Mapas" to "Mapas e curvas",
+            "Logs" to "Registro de dados",
+            "Conexão" to "Conexão com a ECU",
+            "Configurações" to "Configurações",
+            "Painel" to "Tela cheia"
+        )
+        destinations.forEach { (tab, heading) ->
+            onView(allOf(withContentDescription(tab), isClickable())).perform(click())
+            if (tab == "Configurações") {
+                onView(withText(startsWith("Esquema de cores ·"))).check(matches(isDisplayed()))
+            } else {
+                onView(withText(heading)).check(matches(isDisplayed()))
+            }
+        }
+    }
+
     @Test fun offlineAndDemoRemainExplicit() {
         onView(withText("OFFLINE")).check(matches(isDisplayed()))
-        onView(withText("Conexão")).perform(click())
+        onView(allOf(withContentDescription("Conexão"), isClickable())).perform(click())
         onView(withText("Iniciar demonstração")).perform(scrollTo(), click())
         Thread.sleep(1800)
         onView(withText("DEMONSTRAÇÃO")).check(matches(isDisplayed()))
-        onView(withText("Painel")).perform(click())
+        onView(allOf(withContentDescription("Painel"), isClickable())).perform(click())
         onView(withContentDescription(startsWith("Painel .dash"))).check(matches(isDisplayed()))
-        onView(withText("Mapas")).perform(click())
+        onView(allOf(withContentDescription("Mapas"), isClickable())).perform(click())
         onView(withText("Mapas e curvas")).check(matches(isDisplayed()))
-        onView(withText("Ajustes")).perform(click())
+        onView(allOf(withContentDescription("Ajustes"), isClickable())).perform(click())
         onView(withHint("Buscar parâmetro ou diálogo")).perform(scrollTo(), replaceText("Fuel and engine setup"), closeSoftKeyboard())
         onView(allOf(withText("Fuel and engine setup"), isAssignableFrom(android.widget.Button::class.java))).perform(scrollTo(),click())
         onView(withText(startsWith("Required Fuel (ms):"))).perform(scrollTo(),click())

@@ -7,6 +7,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.example.tunerstudioandroid.ui.MapGridView
 import androidx.core.view.doOnLayout
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -65,6 +66,35 @@ internal class MapViewport(context: Context) : LinearLayout(context) {
         sheet.setOnScrollChangeListener { _, x, _, _, _ -> headerScroll.scrollTo(x, 0) }
         headerScroll.setOnScrollChangeListener { _, x, _, _, _ -> sheet.scrollTo(x, 0) }
 
+        val body = row().apply {
+            gravity = Gravity.TOP
+            addView(labels)
+            addView(sheet, LayoutParams(0, -2, 1f))
+        }
+        scrollingBody(body)
+        addView(footer, LayoutParams(-1, -2))
+    }
+
+    fun tableGrid(corner: TextView, columns: List<TextView>, rows: List<TextView>, grid: MapGridView) {
+        removeAllViews()
+        val labelWidth = widthFor(listOf(corner) + rows)
+        val footer = row()
+        footer.addCell(corner, labelWidth)
+        val columnLabels = row().apply { columns.forEach { addCell(it, grid.cellWidthPx) } }
+        val headerScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(columnLabels)
+        }
+        footer.addView(headerScroll, LayoutParams(0, -2, 1f))
+
+        val labels = column().apply { rows.forEach { addCell(it, labelWidth) } }
+        val sheet = HorizontalScrollView(context).apply {
+            addView(grid, LayoutParams(-2, -2))
+            isHorizontalScrollBarEnabled = true
+        }
+        horizontal = sheet
+        sheet.setOnScrollChangeListener { _, x, _, _, _ -> headerScroll.scrollTo(x, 0) }
+        headerScroll.setOnScrollChangeListener { _, x, _, _, _ -> sheet.scrollTo(x, 0) }
         val body = row().apply {
             gravity = Gravity.TOP
             addView(labels)

@@ -1,17 +1,23 @@
 <resources>
-    <style name="Theme.TunerStudioAndroid" parent="Theme.MaterialComponents.Light.NoActionBar">
+    <style name="Theme.TunerStudioAndroid.Base" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:colorBackground">@color/speedroid_background</item>
         <item name="speedroidColorRaised">@color/speedroid_raised</item>
         <item name="speedroidColorMuted">@color/speedroid_muted</item>
         <item name="speedroidColorWarning">@color/speedroid_warning</item>
         <item name="speedroidColorBorder">@color/speedroid_border</item>
         <item name="colorPrimary">@color/speedroid_accent</item>
-        <item name="colorPrimaryVariant">?colorSurface</item>
-        <item name="colorOnPrimary">?android:colorBackground</item>
+        <item name="colorPrimaryContainer">@color/speedroid_raised</item>
+        <item name="colorOnContainer">@color/speedroid_text</item>
+        <item name="colorOnPrimaryContainer">@color/speedroid_text</item>
         <item name="colorSecondary">@color/speedroid_secondary</item>
+        <item name="colorSecondaryContainer">@color/speedroid_secondary</item>
         <item name="colorSurface">@color/speedroid_panel</item>
+        <item name="colorSurfaceVariant">@color/speedroid_raised</item>
         <item name="colorOnSurface">@color/speedroid_text</item>
+        <item name="colorOnSurfaceVariant">@color/speedroid_muted</item>
+        <item name="colorOutline">@color/speedroid_border</item>
         <item name="colorError">@color/speedroid_error</item>
+        <item name="colorErrorContainer">@color/speedroid_error</item>
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
@@ -19,5 +25,9 @@
         <item name="android:navigationBarColor">?android:colorBackground</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowBackground">?android:colorBackground</item>
+    </style>
+    <style name="Theme.TunerStudioAndroid" parent="Theme.TunerStudioAndroid.Base">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

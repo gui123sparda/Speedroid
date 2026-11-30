@@ -27,6 +27,7 @@ import androidx.test.espresso.matcher.RootMatchers.isDialog
 import android.widget.EditText
 import com.example.tunerstudioandroid.dashboard.DashView
 import com.example.tunerstudioandroid.dashboard.vehicle.VehiclePanelView
+import org.hamcrest.Matchers.allOf
 import org.hamcrest.Matchers.equalTo
 
 @RunWith(AndroidJUnit4::class)
@@ -74,7 +75,7 @@ class MapAndSettingsTest {
             firstCell = "veTable, ${t.xLabel} 500.0, ${t.yLabel} 20.0"
             otherCell = s.ecu.get(c, otherIndex)
         }
-        onView(withText("Mapas")).perform(click())
+        onView(allOf(withContentDescription("Mapas"), isClickable())).perform(click())
         onView(withText(tableTitle)).perform(scrollTo(), click())
         onView(withText("Fechar")).inRoot(isDialog()).check { view, error ->
             if (error != null) throw error
@@ -257,7 +258,21 @@ class MapAndSettingsTest {
         onView(withHint("Buscar parâmetro ou diálogo")).perform(scrollTo(), replaceText("Fuel and engine setup"), closeSoftKeyboard())
         onView(org.hamcrest.Matchers.allOf(withText("Fuel and engine setup"),isAssignableFrom(Button::class.java))).perform(scrollTo(), click())
         onView(withText("Calculate Required Fuel...")).perform(scrollTo(), click())
-        onView(withContentDescription("Cilindrada do motor")).check(androidx.test.espresso.assertion.ViewAssertions.matches(isDisplayed()))
+        onView(withContentDescription("Cilindrada do motor")).check(
+            androidx.test.espresso.assertion.ViewAssertions.matches(isFocused())
+        ).perform(click())
+        activity.scenario.onActivity { a ->
+            val ime = a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            assertTrue("The numeric keyboard must accept text in the calculator", ime.isAcceptingText)
+        }
+        onView(withContentDescription("Cilindrada do motor")).perform(replaceText("1800"), closeSoftKeyboard())
+        onView(withContentDescription("Cilindrada do motor")).check(
+            androidx.test.espresso.assertion.ViewAssertions.matches(withText("1800"))
+        )
+        onView(withText("Calcular")).perform(scrollTo(), click())
+        onView(withText(org.hamcrest.Matchers.endsWith(" ms"))).check(
+            androidx.test.espresso.assertion.ViewAssertions.matches(isDisplayed())
+        )
     }
 
     @Test fun nestedCurvePanelsOpenEditors() {
