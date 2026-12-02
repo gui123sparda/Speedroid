@@ -59,3 +59,20 @@ Sem fix válido ou sem atualização por mais de **1.500 ms**, a velocidade GPS 
 O patch foi aplicado sobre a tag oficial e a compilação completa `pio run -e megaatmega2560` passou. O teste C++ do estado do sensor passou com `-Werror`. Os testes Android verificam payloads, CRC, negociação/rejeição, frequência, perda de fix e retorno de VSS por um controlador simulado. A validação em ECU física permanece necessária; nenhum firmware foi instalado ou gravado automaticamente.
 
 Referência: [Speeduino 202501](https://github.com/speeduino/speeduino/tree/202501), [serial principal](https://github.com/speeduino/speeduino/blob/202501/speeduino/comms.cpp), [leitura VSS](https://github.com/speeduino/speeduino/blob/202501/speeduino/sensors.cpp). A integração com o firmware segue sua licença GPL-3.0-or-later.
+
+## Saída VSS para velocímetro
+
+A variante `speeduino 202501-vssout` foi preparada para **Speeduino v0.4 com Mega 2560**, mapeamento de placa **3**. Inclui a entrada GPS acima e gera uma onda quadrada proporcional à velocidade calculada pela ECU. O GPS usa o comando GPSVSS/1 já descrito. A configuração da saída usa as transações de página Speeduino com CRC pela serial principal, via USB ou Bluetooth, incluindo readback e burn explícito. A seleção do pino e a calibração são carregadas da EEPROM na inicialização.
+
+1. Exporte um backup do acerto antes de atualizar. Instale o [firmware desta variante](build/speeduino-202501-mega2560-vss-output.hex) na bancada, com os atuadores isolados.
+2. No Speedroid, vá a **Configurações → Usar Speeduino 202501 com saída VSS**. Conecte-se e leia o acerto da ECU.
+3. Em **Ajustes → Saída VSS para velocímetro**, ligue a saída, escolha um pino digital livre e informe os **pulsos por quilômetro** especificados pelo velocímetro. Use a numeração digital do Mega. A entrada VSS e a calibração da saída têm ajustes próprios.
+4. Toque em **Gravar na ECU**, aguarde a confirmação e reinicie a ECU. Verifique o sinal com um osciloscópio e compare com o velocímetro em bancada.
+
+A saída fica em nível baixo quando a velocidade é zero. A frequência é `velocidade em km/h × pulsos/km ÷ 3600`, limitada a 1 kHz. Por exemplo, 60 km/h e 6000 pulsos/km produzem 100 Hz. O firmware agenda as transições no laço principal, sujeito a variação de tempo conforme a carga da ECU. O pino deve estar fisicamente disponível na revisão da placa e livre de funções conflitantes. O GPIO do Mega usa lógica de 5 V. Use uma interface elétrica adequada à entrada do velocímetro e à placa da ECU.
+
+Para reproduzir a compilação, use a tag oficial `202501` (commit `29bdaa32fc35764094e281f169754714100ce1f0`), aplique `gps-vss.patch` seguido de `vss-output.patch` e compile com `pio run -e megaatmega2560`. O INI da variante é gerado a partir do INI padrão incluído no app. A configuração ocupa os bytes 106 a 109, antes reservados, na página 13, com o mesmo tamanho total de página.
+
+A compilação AVR e o teste de temporização em C++ passaram. Para rodar o teste, após aplicar os patches, use `g++ -I<caminho-do-checkout>/speeduino -std=c++11 -Wall -Wextra -Werror vss_output_test.cpp -o /tmp/vss_output_test` nesta pasta e execute `/tmp/vss_output_test`. A validação com a placa física, o sinal e a persistência após reinício permanece pendente.
+
+O SHA-256 do HEX desta variante é `0db4acb4e7c18d853077632e2979520507c912b161ec66abe8e155b252300a35`.

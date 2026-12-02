@@ -1,0 +1,260 @@
+diff --git a/speeduino/comms.cpp b/speeduino/comms.cpp
+index 73dc80f..5b815f6 100644
+--- a/speeduino/comms.cpp
++++ b/speeduino/comms.cpp
+@@ -69,7 +69,11 @@ static constexpr byte serialVersion[] PROGMEM = {SERIAL_RC_OK, '0', '0', '2'};
+ static constexpr byte canId[] PROGMEM = {SERIAL_RC_OK, 0};
+ //static constexpr byte codeVersion[] PROGMEM = { SERIAL_RC_OK, 's','p','e','e','d','u','i','n','o',' ','2','0','2','4','0','5','-','d','e','v'} ; //Note no null terminator in array and status variable at the start
+ //static constexpr byte productString[] PROGMEM = { SERIAL_RC_OK, 'S', 'p', 'e', 'e', 'd', 'u', 'i', 'n', 'o', ' ', '2', '0', '2', '4', '.', '0', '5', '-', 'd', 'e', 'v'};
++#if defined(__AVR_ATmega2560__)
++static constexpr byte codeVersion[] PROGMEM = { SERIAL_RC_OK, 's','p','e','e','d','u','i','n','o',' ','2','0','2','5','0','1','-','v','s','s','o','u','t'} ; //Note no null terminator in array and status variable at the start
++#else
+ static constexpr byte codeVersion[] PROGMEM = { SERIAL_RC_OK, 's','p','e','e','d','u','i','n','o',' ','2','0','2','5','0','1'} ; //Note no null terminator in array and status variable at the start
++#endif
+ static constexpr byte productString[] PROGMEM = { SERIAL_RC_OK, 'S', 'p', 'e', 'e', 'd', 'u', 'i', 'n', 'o', ' ', '2', '0', '2', '5', '.', '0', '1'};
+ static constexpr byte testCommsResponse[] PROGMEM = { SERIAL_RC_OK, 255 };
+ /// @}
+diff --git a/speeduino/comms_legacy.cpp b/speeduino/comms_legacy.cpp
+index b6daa87..8a81d91 100644
+--- a/speeduino/comms_legacy.cpp
++++ b/speeduino/comms_legacy.cpp
+@@ -643,7 +643,11 @@ void legacySerialHandler(byte cmd, Stream &targetPort, SerialStatus &targetStatu
+       break;
+ 
+     case 'Q': // send code version
++#if defined(__AVR_ATmega2560__)
++      targetPort.print(F("speeduino 202501-vssout"));
++#else
+       targetPort.print(F("speeduino 202501"));
++#endif
+       break;
+ 
+     case 'r': //New format for the optimised OutputChannels
+diff --git a/speeduino/speeduino.ino b/speeduino/speeduino.ino
+index 2e4390c..e4f801b 100644
+--- a/speeduino/speeduino.ino
++++ b/speeduino/speeduino.ino
+@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ #include <stdint.h> //developer.mbed.org/handbook/C-Data-Types
+ //************************************************
+ #include "globals.h"
++#include "vss_output.h"
+ #include "speeduino.h"
+ #include "scheduler.h"
+ #include "comms.h"
+@@ -64,6 +65,9 @@ void setup(void)
+ {
+   currentStatus.initialisationComplete = false; //Tracks whether the initialiseAll() function has run completely
+   initialiseAll();
++  #if defined(__AVR_ATmega2560__)
++  initialiseVssOutput();
++  #endif
+ }
+ 
+ inline uint16_t applyFuelTrimToPW(trimTable3d *pTrimTable, int16_t fuelLoad, int16_t RPM, uint16_t currentPW)
+@@ -147,6 +151,9 @@ void __attribute__((always_inline)) loop(void)
+     }
+ 
+     currentLoopTime = micros_safe();
++    #if defined(__AVR_ATmega2560__)
++    serviceVssOutput(currentLoopTime);
++    #endif
+     if ( engineIsRunning(currentLoopTime) )
+     {
+       currentStatus.longRPM = getRPM(); //Long RPM is included here
+@@ -283,6 +290,9 @@ void __attribute__((always_inline)) loop(void)
+       airConControl();
+ 
+       currentStatus.vss = getSpeed();
++      #if defined(__AVR_ATmega2560__)
++      updateVssOutputRate();
++      #endif
+       currentStatus.gear = getGear();
+ 
+       #if defined(NATIVE_CAN_AVAILABLE)
+diff --git a/speeduino/utilities.cpp b/speeduino/utilities.cpp
+index dbd089f..2c3ef55 100644
+--- a/speeduino/utilities.cpp
++++ b/speeduino/utilities.cpp
+@@ -9,6 +9,7 @@
+  */
+ #include <avr/pgmspace.h>
+ #include "globals.h"
++#include "vss_output.h"
+ #include "utilities.h"
+ #include "decoders.h"
+ #include "comms.h"
+@@ -162,6 +163,9 @@ void checkProgrammableIO(void)
+   {
+     firstCheck = false;
+     secondCheck = false;
++#if defined(__AVR_ATmega2560__)
++    if (vssOutputOwnsPin(configPage13.outputPin[y])) { continue; }
++#endif
+     if ( BIT_CHECK(pinIsValid, y) ) //if outputPin == 0 it is disabled
+     {
+       dataRequested = configPage13.firstDataIn[y];
+diff --git a/speeduino/vss_output.cpp b/speeduino/vss_output.cpp
+new file mode 100644
+index 0000000..4605a33
+--- /dev/null
++++ b/speeduino/vss_output.cpp
+@@ -0,0 +1,90 @@
++// Speedometer output for Speeduino. GPL-3.0-or-later.
++#include "globals.h"
++#include "vss_output.h"
++
++#if defined(__AVR_ATmega2560__)
++#include <stddef.h>
++#include "vss_output_timing.h"
++
++namespace {
++constexpr uint8_t enabled = 165U;
++uint8_t outputPin = 0;
++uint16_t pulsesPerKm = 0;
++uint32_t halfPeriod = 0;
++VssOutputTiming timing;
++
++bool pinAvailable(uint8_t pin)
++{
++    // Restrict the output to unused digital pins on the v0.4 shield.
++    if (pin < 22U || pin > 41U || pin == 24U || pin == 34U || pin == 38U || pin == 40U)
++    {
++        return false;
++    }
++    const uint8_t port = digitalPinToPort(pin);
++    const uint8_t mask = digitalPinToBitMask(pin);
++    if (((*portModeRegister(port) | *portOutputRegister(port)) & mask) != 0U || pinIsUsed(pin))
++    {
++        return false;
++    }
++    if (pin == pinTrigger || pin == pinTrigger2 || pin == pinTrigger3 || pin == pinVSS
++        || pin == pinLaunch || pin == pinFlex || pin == pinIdleUp || pin == pinCTPS
++        || pin == pinFuel2Input || pin == pinSpark2Input || pin == pinSDEnable
++        || pin == pinWMIEmpty || pin == pinAirConRequest || pin == configPage10.knock_pin)
++    {
++        return false;
++    }
++    for (uint8_t programmedPin : configPage13.outputPin)
++    {
++        if (pin == programmedPin) { return false; }
++    }
++    // Local digital auxiliary inputs are plain INPUT, so their DDR bits are clear.
++    const bool externalAux = configPage9.enable_secondarySerial == 1U
++        || (configPage9.enable_intcan == 1U && configPage9.intcan_available == 1U);
++    for (uint8_t channel = 0; channel < sizeof(configPage9.Auxinpinb); ++channel)
++    {
++        const uint8_t selection = configPage9.caninput_sel[channel];
++        const bool digitalInput = externalAux ? (selection & 12U) == 12U : (selection & 3U) == 3U;
++        if (digitalInput && pin == (configPage9.Auxinpinb[channel] & 63U) + 1U) { return false; }
++    }
++    return true;
++}
++}
++
++void initialiseVssOutput()
++{
++    static_assert(offsetof(config13, unused12_106_116) == 106U, "VSS output INI offset");
++    const byte* settings = configPage13.unused12_106_116;
++    const uint8_t pin = settings[1];
++    const uint16_t calibration = word(settings[3], settings[2]);
++    if (settings[0] != enabled) { return; }
++    if (configPage2.pinMapping != 3U || calibration == 0U || calibration > 25500U || !pinAvailable(pin))
++    {
++        BIT_SET(currentStatus.engineProtectStatus, PROTECT_IO_ERROR);
++        return;
++    }
++
++    outputPin = pin;
++    pulsesPerKm = calibration;
++    digitalWrite(pin, LOW);
++    pinMode(pin, OUTPUT);
++}
++
++bool vssOutputOwnsPin(uint8_t pin)
++{
++    return outputPin != 0U && outputPin == pin;
++}
++
++void updateVssOutputRate()
++{
++    if (outputPin == 0U) { return; }
++    halfPeriod = vssOutputHalfPeriod(currentStatus.vss, pulsesPerKm, configPage2.vssMode == 3U);
++}
++
++void serviceVssOutput(uint32_t now)
++{
++    if (outputPin != 0U && timing.tick(now, halfPeriod))
++    {
++        digitalWrite(outputPin, timing.high ? HIGH : LOW);
++    }
++}
++#endif
+diff --git a/speeduino/vss_output.h b/speeduino/vss_output.h
+new file mode 100644
+index 0000000..88de7ff
+--- /dev/null
++++ b/speeduino/vss_output.h
+@@ -0,0 +1,9 @@
++// Speedometer output for Speeduino. GPL-3.0-or-later.
++#pragma once
++
++#if defined(__AVR_ATmega2560__)
++void initialiseVssOutput();
++void updateVssOutputRate();
++void serviceVssOutput(uint32_t now);
++bool vssOutputOwnsPin(uint8_t pin);
++#endif
+diff --git a/speeduino/vss_output_timing.h b/speeduino/vss_output_timing.h
+new file mode 100644
+index 0000000..5c5e475
+--- /dev/null
++++ b/speeduino/vss_output_timing.h
+@@ -0,0 +1,47 @@
++// Speedometer output for Speeduino. GPL-3.0-or-later.
++#pragma once
++#include <stdint.h>
++
++inline uint32_t vssOutputHalfPeriod(uint16_t speed, uint16_t pulsesPerKm, bool miles)
++{
++    if (speed > 1000U || pulsesPerKm > 25500U) { return 0U; }
++
++    // Mode 3's native reading is miles/hour. Convert to km/hour before scaling.
++    const uint32_t tenthsKmh = miles ? (speed * 160934UL + 5000UL) / 10000UL : speed * 10UL;
++    const uint32_t pulseRate = tenthsKmh * pulsesPerKm;
++    if (pulseRate == 0U) { return 0U; }
++    const uint32_t period = 18000000000ULL / pulseRate;
++    return period < 500U ? 500U : period; // Up to 1 kHz.
++}
++
++struct VssOutputTiming
++{
++    uint32_t lastEdge = 0;
++    bool running = false;
++    bool high = false;
++
++    bool tick(uint32_t now, uint32_t halfPeriod)
++    {
++        if (halfPeriod == 0U)
++        {
++            running = false;
++            const bool wasHigh = high;
++            high = false;
++            return wasHigh;
++        }
++        if (!running)
++        {
++            running = true;
++            lastEdge = now;
++            high = true;
++            return true;
++        }
++        const uint32_t elapsed = now - lastEdge;
++        if (elapsed < halfPeriod) { return false; }
++
++        // Preserve phase for ordinary loop jitter. Restart after a missed edge.
++        lastEdge = elapsed >= 2U * halfPeriod ? now : lastEdge + halfPeriod;
++        high = !high;
++        return true;
++    }
++};

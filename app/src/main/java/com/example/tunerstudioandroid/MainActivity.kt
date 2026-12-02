@@ -39,6 +39,7 @@ import com.example.tunerstudioandroid.dashboard.*
 import com.example.tunerstudioandroid.dashboard.vehicle.*
 import com.example.tunerstudioandroid.trigger.TriggerScopeView
 import com.example.tunerstudioandroid.vss.GpsVssBridge
+import com.example.tunerstudioandroid.vss.VssOutputDefinition
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModelProvider
 import com.google.android.material.color.MaterialColors
@@ -1609,6 +1610,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun loadDefinition(source: () -> File) {
+        val old = session
+        old.runOperation({
+            val file = source()
+            val parsed = IniModel.load(file.toPath(), null)
+            require(parsed.signature.isNotBlank() && parsed.channels.isNotEmpty() && parsed.constants.isNotEmpty()) {
+                "INI sem assinatura, parâmetros ou canais"
+            }
+            old.transport.disconnect()
+            file.copyTo(File(filesDir, "speeduino.ini"), overwrite = true)
+            File(filesDir, "session.msq").delete()
+        }, {
+            cancelUsbReconnect()
+            old.close(false)
+            model.session = StudioSession(applicationContext)
+            extrema.clear()
+            mapQuery = ""
+            settingsQuery = ""
+            pageOffsets.clear()
+            renderedTab = null
+            bindSession()
+            render()
+            toast("Definição INI carregada")
+        })
+    }
+
     private fun appSettings() {
         title("Configurações")
         val (preferences, projectTools) = panes()
@@ -1669,6 +1696,19 @@ class MainActivity : AppCompatActivity() {
         button("Carregar definição INI", project) {
             confirm("Trocar definição INI", "A conexão será encerrada e o ajuste local será reiniciado. Salve um MSQ antes de trocar a definição.") {
                 openDocument(IMPORT_INI, "*/*")
+            }
+        }
+
+        val builtInDefinition = session.ini.signature != VssOutputDefinition.signature
+        val definitionLabel = if (builtInDefinition) "Speeduino 202501 com saída VSS" else "Speeduino 202501 padrão"
+        button("Usar $definitionLabel", project) {
+            confirm("Trocar definição INI", "A conexão será encerrada e o ajuste local será reiniciado. Salve um MSQ antes de trocar a definição.") {
+                loadDefinition {
+                    val stock = assets.open("speeduino.ini").bufferedReader().use { it.readText() }
+                    File(cacheDir, "builtin-definition.ini").apply {
+                        writeText(if (builtInDefinition) VssOutputDefinition.fromStock(stock) else stock)
+                    }
+                }
             }
         }
 
@@ -1915,22 +1955,7 @@ class MainActivity : AppCompatActivity() {
                     added = session.dashboards.import(readDocument(uri, "dashboard-import.tmp", 16 * 1024 * 1024), name)
                 }, { toast("Painel ${added!!.label} importado");tab="Painel";render() })
             }
-            IMPORT_INI -> {
-                val old=session
-                old.runOperation({
-                    val file=readDocument(uri,"definition.ini",8*1024*1024)
-                    val parsed=IniModel.load(file.toPath(),null)
-                    require(parsed.signature.isNotBlank() && parsed.channels.isNotEmpty() && parsed.constants.isNotEmpty()) { "INI sem assinatura, parâmetros ou canais" }
-                    old.transport.disconnect()
-                    file.copyTo(File(filesDir,"speeduino.ini"),overwrite=true)
-                    File(filesDir,"session.msq").delete()
-                }, {
-                    cancelUsbReconnect()
-                    old.close(false); model.session=StudioSession(applicationContext); extrema.clear()
-                    mapQuery = ""; settingsQuery = ""; pageOffsets.clear(); renderedTab = null
-                    bindSession(); render(); toast("Definição INI carregada")
-                })
-            }
+            IMPORT_INI -> loadDefinition { readDocument(uri, "definition.ini", 8 * 1024 * 1024) }
             ADVISOR -> {
                 var report:FuelTrimAdvisor.Report?=null
                 session.runOperation({
